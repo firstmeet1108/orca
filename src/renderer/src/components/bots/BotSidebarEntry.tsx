@@ -45,6 +45,8 @@ const BOT_WORKSPACE_LINE_INDENT_NEW_CARD_STYLE = 27
 /** A bot's row with the workspaces its workers made, one Compact line each under the bot's avatar. */
 /** The Bots section's reorder, which measures each entry, workspaces included, by these attributes. */
 export type BotSidebarEntryDrag = {
+  /** The sibling bucket this entry reorders in: root, or a folder's `parent:<id>` bucket. */
+  bucket: string
   index: number
   dragging: boolean
   /** Some bot is dragging, so rows slide to their drop offsets. */
@@ -133,7 +135,7 @@ export function BotSidebarEntry({
     }
   }, [activeLineId, groupKey, listedOnlyHere, toggleCollapsedGroup])
   return (
-    <BotSidebarDragFrame id={botSidebarEntryKey(bot)} drag={frameDrag}>
+    <BotSidebarDragFrame id={botSidebarEntryKey(bot)} drag={frameDrag} bucket={frameDrag?.bucket}>
       <BotRow
         bot={bot}
         home={home}
@@ -318,10 +320,12 @@ function lineHoldsActive(
 export function BotSidebarDragFrame({
   id,
   drag,
+  bucket,
   children
 }: {
   id: string
   drag: BotSidebarEntryDrag | undefined
+  bucket?: string
   children: React.ReactNode
 }): React.JSX.Element {
   return (
@@ -334,7 +338,9 @@ export function BotSidebarDragFrame({
       data-bot-sidebar-entry={id}
       data-project-group-header-id={drag ? id : undefined}
       data-project-group-header-index={drag?.index}
-      data-project-group-header-bucket={drag ? ROOT_PROJECT_GROUP_HEADER_BUCKET : undefined}
+      data-project-group-header-bucket={
+        drag ? (bucket ?? ROOT_PROJECT_GROUP_HEADER_BUCKET) : undefined
+      }
       onPointerDown={drag?.onPointerDown}
     >
       {/* Only the content slides, so the drag keeps measuring the frame where it stands. */}

@@ -2,6 +2,10 @@ import { useAppStore } from '@/store'
 import { BOTS_GROUP_KEY } from '../../../../shared/sidebar-list/sections/group-keys'
 import { readBotsEnabled } from '@/lib/bot-catalog'
 import { botSidebarVirtualScrollers } from './bot-sidebar-virtual-scroll'
+import {
+  getBotSidebarFolderGroupKey,
+  getBotSidebarFolderPathIds
+} from '../../../../shared/bots/bot-sidebar-folders'
 
 const READY_DEADLINE_MS = 500
 
@@ -27,6 +31,23 @@ function findListedRow(
     `[data-bot-sidebar-entry="${CSS.escape(sidebarKey)}"]`
   )
   return list && row ? { list, row } : null
+}
+
+export function unfoldBotSidebarFolder(folderId: string | null | undefined): boolean {
+  if (!folderId) {
+    return false
+  }
+  const { botSidebarView, collapsedGroups, setCollapsedGroups } = useAppStore.getState()
+  const collapsedPath = getBotSidebarFolderPathIds(botSidebarView.folders, folderId)
+    .map(getBotSidebarFolderGroupKey)
+    .filter((key) => collapsedGroups.has(key))
+  if (collapsedPath.length === 0) {
+    return false
+  }
+  const next = new Set(collapsedGroups)
+  collapsedPath.forEach((key) => next.delete(key))
+  setCollapsedGroups(next)
+  return true
 }
 
 /**
@@ -65,7 +86,8 @@ export function revealBotSidebarRow({
   if (store.collapsedGroups.has(BOTS_GROUP_KEY)) {
     store.toggleCollapsedGroup(BOTS_GROUP_KEY)
   }
-  let retries = defer ? 1 : 0
+  const unfoldedFolder = unfoldBotSidebarFolder(store.botSidebarView.folderPlacements[sidebarKey])
+  let retries = defer || unfoldedFolder ? 1 : 0
   let seekDeadline: number | null = null
   const step = (): void => {
     frame = null
@@ -91,7 +113,7 @@ export function revealBotSidebarRow({
         ?.focus({ preventScroll: true })
     }
   }
-  if (defer) {
+  if (defer || unfoldedFolder) {
     frame = requestAnimationFrame(step)
   } else {
     step()

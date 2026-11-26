@@ -1,10 +1,11 @@
-import React, { useEffect, useId } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import { openBotSettings } from './bot-settings-open'
-import { ChevronDown, Copy, Pause, Play, Server, Settings, Trash2 } from 'lucide-react'
+import { ChevronDown, Copy, FolderInput, Pause, Play, Server, Settings, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
 import StatusIndicator from '@/components/sidebar/workspace-card/surface/StatusIndicator'
 import { useTranslate } from '@/i18n/use-translate'
+import { useAppStore } from '@/store'
 import { openBotHome, updateBot } from '@/lib/bot-catalog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBotUpNextUnseen } from '@/lib/bot-up-next-unseen'
@@ -29,6 +30,12 @@ import { revealBotUpNext } from './bot-up-next-reveal'
 import { useDeleteBot } from './use-delete-bot'
 import { setBotPurpose } from './bot-purpose-cache'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
+import { BotFolderMoveDialog, botFolderDestinations } from './BotFolderMoveDialog'
+import { unfoldBotSidebarFolder } from './reveal-bot-sidebar-row'
+import {
+  listBotSidebarFolders,
+  withBotSidebarFolderPlacement
+} from '../../../../shared/bots/bot-sidebar-folders'
 
 type BotRowFold = {
   folded: boolean
@@ -80,106 +87,150 @@ export function BotRow({
     work.catch((error: unknown) => toast.error(botErrorMessage(error)))
   }
   const handleDelete = useDeleteBot(bot)
+  const [moveOpen, setMoveOpen] = useState(false)
+  const view = useAppStore((s) => s.botSidebarView)
+  const setView = useAppStore((s) => s.setBotSidebarView)
+  const entryKey = botSidebarEntryKey(bot)
+  const currentFolderId = view.folderPlacements[entryKey] ?? null
   return (
-    <BotSidebarRow
-      avatar={<BotAvatar bot={bot} className="size-8 rounded-md text-sm" />}
-      name={bot.name}
-      workspaceId={workspaceId}
-      hostId={bot.hostId}
-      status={offline ? null : status}
-      stopTip={!offline && limit ? usageLimitStopTip(t, limit.stop) : null}
-      isUnread={isUnread}
-      isActive={isActive}
-      expanded={fold ? !fold.folded : undefined}
-      dimmed={bot.paused || offline}
-      actionsDisabled={offline}
-      dragHandle={dragHandle}
-      onOpen={open}
-      onRename={async (name) => {
-        try {
-          await updateBot(bot, { name })
-        } catch (error) {
-          throw new Error(botErrorMessage(error))
+    <>
+      <BotSidebarRow
+        avatar={<BotAvatar bot={bot} className="size-8 rounded-md text-sm" />}
+        name={bot.name}
+        workspaceId={workspaceId}
+        hostId={bot.hostId}
+        status={offline ? null : status}
+        stopTip={!offline && limit ? usageLimitStopTip(t, limit.stop) : null}
+        isUnread={isUnread}
+        isActive={isActive}
+        expanded={fold ? !fold.folded : undefined}
+        dimmed={bot.paused || offline}
+        actionsDisabled={offline}
+        dragHandle={dragHandle}
+        onOpen={open}
+        onRename={async (name) => {
+          try {
+            await updateBot(bot, { name })
+          } catch (error) {
+            throw new Error(botErrorMessage(error))
+          }
+        }}
+        age={age}
+        line={
+          // Time by the name, Up next count under it; both end where the fold strip starts.
+          line || limit || description || fold || upNextNew > 0 || hostPill || offline ? (
+            <BotRowLineView
+              line={line}
+              limit={offline ? null : limit}
+              fallback={description}
+              unread={isUnread}
+              now={now}
+              disconnected={offline}
+              leading={hostPill}
+              trailing={
+                upNextNew > 0 && !offline ? (
+                  <BotUpNextCount
+                    count={upNextNew}
+                    onReveal={() => {
+                      if (openBotFromSidebar(bot, onOpen)) {
+                        revealBotUpNext(bot.id)
+                      }
+                    }}
+                  />
+                ) : null
+              }
+            />
+          ) : null
         }
-      }}
-      age={age}
-      line={
-        // Time by the name, Up next count under it; both end where the fold strip starts.
-        line || limit || description || fold || upNextNew > 0 || hostPill || offline ? (
-          <BotRowLineView
-            line={line}
-            limit={offline ? null : limit}
-            fallback={description}
-            unread={isUnread}
-            now={now}
-            disconnected={offline}
-            leading={hostPill}
-            trailing={
-              upNextNew > 0 && !offline ? (
-                <BotUpNextCount
-                  count={upNextNew}
-                  onReveal={() => {
-                    if (openBotFromSidebar(bot, onOpen)) {
-                      revealBotUpNext(bot.id)
-                    }
-                  }}
-                />
-              ) : null
+        trailing={
+          fold ? (
+            <BotRowFoldToggle
+              botName={bot.name}
+              fold={fold}
+              working={!offline && status === 'working'}
+            />
+          ) : null
+        }
+        hoverDetails={(keyboardFocus) => (
+          <BotHoverDetails
+            bot={bot}
+            details={details}
+            showHostOnFocus={keyboardFocus}
+            onOpenHome={() => openBotHomePanelFromSidebar(bot, onOpen)}
+          />
+        )}
+        menuItems={
+          <>
+            <ContextMenuItem onSelect={() => openBotSettings(bot.id)}>
+              <Settings className="size-3.5" />
+              {t('bots.row.settings', 'Bot settings…')}
+            </ContextMenuItem>
+            {view.folders.length > 0 ? (
+              <ContextMenuItem onSelect={() => setMoveOpen(true)}>
+                <FolderInput className="size-3.5" />
+                {t('bots.folders.moveBot', 'Move to folder…')}
+              </ContextMenuItem>
+            ) : null}
+            <ContextMenuItem
+              disabled={offline}
+              onSelect={() => run(updateBot(bot, { paused: !bot.paused }))}
+            >
+              {bot.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+              {bot.paused ? t('bots.row.resume', 'Resume bot') : t('bots.row.pause', 'Pause bot')}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => window.api.ui.writeClipboardText(home.folderPath)}>
+              <Copy className="size-3.5" />
+              {t('bots.row.copyPath', 'Copy Path')}
+            </ContextMenuItem>
+          </>
+        }
+        menuFooter={
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              variant="destructive"
+              disabled={offline}
+              onSelect={() => void handleDelete()}
+            >
+              <Trash2 className="size-3.5" />
+              {t('bots.row.delete', 'Delete bot')}
+            </ContextMenuItem>
+          </>
+        }
+      />
+      {moveOpen ? (
+        <BotFolderMoveDialog
+          open
+          title={t('bots.folders.moveBotTitle', 'Move bot')}
+          description={t('bots.folders.moveBotDescription', 'Choose a folder for {{name}}.', {
+            name: bot.name
+          })}
+          destinations={botFolderDestinations(
+            listBotSidebarFolders(view.folders),
+            t('bots.folders.root', 'Top level')
+          )}
+          value={currentFolderId}
+          confirmLabel={t('bots.folders.moveConfirm', 'Move')}
+          onOpenChange={(open) => {
+            if (!open) {
+              setMoveOpen(false)
             }
-          />
-        ) : null
-      }
-      trailing={
-        fold ? (
-          <BotRowFoldToggle
-            botName={bot.name}
-            fold={fold}
-            working={!offline && status === 'working'}
-          />
-        ) : null
-      }
-      hoverDetails={(keyboardFocus) => (
-        <BotHoverDetails
-          bot={bot}
-          details={details}
-          showHostOnFocus={keyboardFocus}
-          onOpenHome={() => openBotHomePanelFromSidebar(bot, onOpen)}
+          }}
+          onMove={(folderId) => {
+            const current = useAppStore.getState()
+            const placements = withBotSidebarFolderPlacement(
+              current.botSidebarView.folderPlacements,
+              entryKey,
+              folderId
+            )
+            setView({ folderPlacements: placements })
+            unfoldBotSidebarFolder(folderId)
+            setMoveOpen(false)
+          }}
         />
-      )}
-      menuItems={
-        <>
-          <ContextMenuItem onSelect={() => openBotSettings(bot.id)}>
-            <Settings className="size-3.5" />
-            {t('bots.row.settings', 'Bot settings…')}
-          </ContextMenuItem>
-          <ContextMenuItem
-            disabled={offline}
-            onSelect={() => run(updateBot(bot, { paused: !bot.paused }))}
-          >
-            {bot.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
-            {bot.paused ? t('bots.row.resume', 'Resume bot') : t('bots.row.pause', 'Pause bot')}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onSelect={() => window.api.ui.writeClipboardText(home.folderPath)}>
-            <Copy className="size-3.5" />
-            {t('bots.row.copyPath', 'Copy Path')}
-          </ContextMenuItem>
-        </>
-      }
-      menuFooter={
-        <>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            variant="destructive"
-            disabled={offline}
-            onSelect={() => void handleDelete()}
-          >
-            <Trash2 className="size-3.5" />
-            {t('bots.row.delete', 'Delete bot')}
-          </ContextMenuItem>
-        </>
-      }
-    />
+      ) : null}
+    </>
   )
 }
 

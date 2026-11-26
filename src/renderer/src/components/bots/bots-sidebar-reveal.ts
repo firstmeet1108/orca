@@ -24,6 +24,7 @@ import { findBotsRevealElement, wantedDepth } from './bots-sidebar-reveal-dom'
 import { startBotsRevealGlow, type BotsRevealGlow } from './bots-sidebar-reveal-glow'
 import type { BotsRevealContextValue, BotsRevealRequest } from './bots-sidebar-reveal-context'
 import { seekDistantBotSidebarRow } from './bot-sidebar-virtual-scroll'
+import { unfoldBotSidebarFolder } from './reveal-bot-sidebar-row'
 
 /** Long enough for a paired server's chat read; past it, the bot row stands as the reveal. */
 export const BOTS_REVEAL_MAX_WAIT_MS = 10_000
@@ -212,6 +213,7 @@ export function useBotsSidebarReveal(
       }
       beforeRevealRef.current()
       const store = useAppStore.getState()
+      unfoldBotSidebarFolder(store.botSidebarView.folderPlacements[target.entryKey])
       const toUnfold = new Set<string>([BOTS_GROUP_KEY])
       const wanted = wantedDepth(target)
       const homeId =
