@@ -12,12 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          - runner: macos-26-intel
             platform: macos-arm64
             arch: arm64
-          - runner: macos-26-intel
-            platform: macos-x64
-            arch: x64
+            cross: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -57,6 +55,8 @@ jobs:
         run: pnpm run build:release
       - name: Stage preview entry and build the portable application
         shell: bash
+        env:
+          CI: 'false'
         run: |
           set -euo pipefail
           cp "$RUNNER_TEMP/orca-preview-tooling"/preview-{entry,import}.cjs out/main/
@@ -79,7 +79,7 @@ jobs:
           7z a -tzip "$env:GITHUB_WORKSPACE/$env:PREVIEW_ZIP" "$($app.FullName)/*"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke test and archive macOS application
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !matrix.cross
         shell: bash
         run: |
           set -euo pipefail
@@ -87,6 +87,16 @@ jobs:
           [[ -n "$app" ]]
           codesign --verify --strict "$app"
           node "$RUNNER_TEMP/orca-preview-tooling/preview-smoke.cjs" "$app/Contents/MacOS/Orca Bot Groups Preview"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$PREVIEW_ZIP"
+      - name: Verify and archive cross-built macOS application
+        if: runner.os == 'macOS' && matrix.cross
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find .build/bot-groups-preview -type d -name 'Orca Bot Groups Preview.app' -print -quit)
+          [[ -n "$app" ]]
+          lipo -archs "$app/Contents/MacOS/Orca Bot Groups Preview" | tr ' ' '\n' | grep -qx "${{ matrix.arch }}"
+          codesign --verify --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$PREVIEW_ZIP"
       - uses: actions/upload-artifact@v7
         with:
