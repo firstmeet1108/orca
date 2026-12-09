@@ -1,0 +1,93 @@
+name: Build Bot Groups preview
+on:
+  push:
+    tags:
+      - bot-groups-build-*
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'firstmeet1108/orca'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            platform: windows-x64
+          - runner: macos-15
+            platform: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: pnpm/setup@v2
+        with:
+          install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - name: Pin source and preview version
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -R .preview-tooling "$RUNNER_TEMP/orca-preview-tooling"
+          git checkout --detach HEAD^
+          commit=$(git rev-parse HEAD)
+          short=${commit:0:7}
+          stable=$(cat "$RUNNER_TEMP/orca-preview-tooling/stable-version.txt")
+          [[ "$stable" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          {
+            echo "ORCA_BUILD_COMMIT=$commit"
+            echo "ORCA_LOCAL_BUILD_VERSION=$stable-preview.$short"
+            echo "PREVIEW_ZIP=Orca-Bot-Groups-Preview-$short-${{ matrix.platform }}.zip"
+          } >> "$GITHUB_ENV"
+          node --test "$RUNNER_TEMP/orca-preview-tooling/preview-import.test.cjs"
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/install-mobile-dependencies
+      - name: Build native and JavaScript release assets
+        run: pnpm run build:release
+      - name: Stage preview entry and build the portable application
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/orca-preview-tooling"/preview-{entry,import}.cjs out/main/
+          cp "$RUNNER_TEMP/orca-preview-tooling/electron-builder.preview.cjs" config/
+          printf '\nmodule.exports.generateNodeCompileCache = async () => ({ skipped: true })\n' >> config/scripts/generate-node-compile-cache.cjs
+          pnpm run ensure:electron-runtime
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pnpm exec electron-builder --config config/electron-builder.preview.cjs --win --x64 --dir --publish never
+          else
+            pnpm exec electron-builder --config config/electron-builder.preview.cjs --mac --arm64 --dir --publish never
+          fi
+      - name: Smoke test and archive Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Get-ChildItem -LiteralPath .build/bot-groups-preview -Directory -Filter 'win*-unpacked' | Select-Object -First 1
+          if (!$app) { throw 'Windows application was not found' }
+          node "$env:RUNNER_TEMP/orca-preview-tooling/preview-smoke.cjs" (Join-Path $app.FullName 'Orca.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          7z a -tzip "$env:GITHUB_WORKSPACE/$env:PREVIEW_ZIP" "$($app.FullName)/*"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test and archive macOS application
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find .build/bot-groups-preview -type d -name 'Orca Bot Groups Preview.app' -print -quit)
+          [[ -n "$app" ]]
+          codesign --verify --deep --strict "$app"
+          node "$RUNNER_TEMP/orca-preview-tooling/preview-smoke.cjs" "$app/Contents/MacOS/Orca Bot Groups Preview"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$PREVIEW_ZIP"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: ${{ env.PREVIEW_ZIP }}
+          if-no-files-found: error
