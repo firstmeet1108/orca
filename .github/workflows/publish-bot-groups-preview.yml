@@ -1,0 +1,82 @@
+name: Publish Bot Groups preview
+on:
+  push:
+    tags:
+      - bot-groups-release-*
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'firstmeet1108/orca'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: 1.4.309-preview.29
+      SOURCE_SHA: e113fc79320f5e888057d05671755761ec88a9b0
+      BUILD_RUN: '49239306115'
+      PREVIOUS_VERSION: 1.4.308-preview.27
+      RELEASE_TAG: bot-groups-preview-1.4.309-preview.29
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Download and verify preview artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^^)" = "$SOURCE_SHA"
+          git show "$SOURCE_SHA:LICENSE" > source-LICENSE
+          gh run download "$BUILD_RUN" --repo firstmeet1108/orca --dir artifacts
+          node .preview-tooling/verify-preview-release.cjs artifacts "$VERSION" "$SOURCE_SHA" source-LICENSE > .preview-tooling/verified-assets.json
+          jq -e --arg v "$VERSION" --arg h "$SOURCE_SHA" '(.version == $v) and (.head == $h) and (.assets | length == 8) and (.manifests | length == 3)' .preview-tooling/verified-assets.json > /dev/null
+          cat .preview-tooling/verified-assets.json
+      - name: Create draft release and upload assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" --repo firstmeet1108/orca --draft --prerelease --target "$SOURCE_SHA" --title "Orca Bot Groups Preview $VERSION" --notes-file .preview-tooling/release-notes.md
+          gh release upload "$RELEASE_TAG" --repo firstmeet1108/orca --clobber \
+            artifacts/windows-x64/Orca-Bot-Groups-Preview-$VERSION-windows-x64.exe \
+            artifacts/windows-x64/preview-update-windows-x64.json \
+            artifacts/macos-arm64/Orca-Bot-Groups-Preview-$VERSION-macos-arm64.zip \
+            artifacts/macos-arm64/preview-update-macos-arm64.json \
+            artifacts/macos-x64/Orca-Bot-Groups-Preview-$VERSION-macos-x64.zip \
+            artifacts/macos-x64/preview-update-macos-x64.json \
+            artifacts/SHA256SUMS.txt artifacts/ORCA-LICENSE.txt
+          gh release view "$RELEASE_TAG" --repo firstmeet1108/orca --json id,tagName,targetCommitish,isDraft,isPrerelease,assets > .preview-tooling/draft-release.json
+          node .preview-tooling/verify-draft-assets.cjs .preview-tooling/verified-assets.json .preview-tooling/draft-release.json "$RELEASE_TAG"
+      - name: Publish prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          id=$(jq -r .id .preview-tooling/draft-release.json)
+          gh api --method PATCH "repos/firstmeet1108/orca/releases/$id" -F draft=false -F prerelease=true > .preview-tooling/published-release.json
+          jq -e --arg tag "$RELEASE_TAG" '(.tag_name == $tag) and (.draft == false) and (.prerelease == true) and (.assets | length == 8)' .preview-tooling/published-release.json > /dev/null
+      - name: Verify public release and updater discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            if node .preview-tooling/verify-public-preview.cjs "$PREVIOUS_VERSION" 2>&1 | tee .preview-tooling/public-verification.log; then
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
+      - name: Save verification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-verification-${{ env.VERSION }}
+          path: |
+            .preview-tooling/verified-assets.json
+            .preview-tooling/draft-release.json
+            .preview-tooling/published-release.json
+            .preview-tooling/public-verification.log
+          if-no-files-found: ignore
