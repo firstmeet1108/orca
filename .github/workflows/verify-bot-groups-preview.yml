@@ -1,0 +1,55 @@
+name: Verify Bot Groups preview
+on:
+  push:
+    tags:
+      - bot-groups-verify-*
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'firstmeet1108/orca'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: 1.4.309-preview.29
+      SOURCE_SHA: e113fc79320f5e888057d05671755761ec88a9b0
+      BUILD_RUN: '49239306115'
+      PREVIOUS_VERSION: 1.4.308-preview.27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Rebuild local evidence from build artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show "$SOURCE_SHA:LICENSE" > source-LICENSE
+          gh run download "$BUILD_RUN" --repo firstmeet1108/orca --dir artifacts
+          node .preview-tooling/verify-preview-release.cjs artifacts "$VERSION" "$SOURCE_SHA" source-LICENSE > .preview-tooling/verified-assets.json
+          cat .preview-tooling/verified-assets.json
+      - name: Verify public release and updater discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            if node .preview-tooling/verify-public-preview.cjs "$PREVIOUS_VERSION" 2>&1 | tee .preview-tooling/public-verification.log; then
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
+      - name: Save verification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: public-release-verification-${{ env.VERSION }}
+          path: |
+            .preview-tooling/verified-assets.json
+            .preview-tooling/public-verification.log
+          if-no-files-found: ignore
