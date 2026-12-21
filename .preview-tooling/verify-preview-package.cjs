@@ -865,20 +865,8 @@ function createSyntheticStable(root) {
         updatedAt: 1
       }
     ],
-    onboarding: {
-      flowVersion: 4,
-      closedAt: now - 72 * 60 * 60 * 1000,
-      outcome: 'completed',
-      lastCompletedStep: 5
-    },
     ui: {
       botSidebarView: { sortBy: 'manual' },
-      onboardingSettled: true,
-      launchesSinceOnboardingClosed: 2,
-      featureTipsSeenIds: [...FIXTURE_SEEN_FEATURE_TIPS],
-      contextualToursAutoEligible: false,
-      appRailIntroSeen: true,
-      starNagCompleted: true,
       botSidebarFolders: {
         loose: [],
         folders: [
@@ -1396,6 +1384,27 @@ async function describeRendererDialogs(page) {
   })
 }
 
+async function settlePreviewEducation(page) {
+  await page.evaluate(
+    async (seenIds) => {
+      await window.api.ui.set({
+        onboardingSettled: true,
+        launchesSinceOnboardingClosed: 2,
+        featureTipsSeenIds: seenIds,
+        contextualToursAutoEligible: false,
+        appRailIntroSeen: true,
+        starNagCompleted: true
+      })
+    },
+    [...FIXTURE_SEEN_FEATURE_TIPS]
+  )
+  const ui = await page.evaluate(() => window.api.ui.get())
+  const missing = FIXTURE_SEEN_FEATURE_TIPS.filter((id) => !ui.featureTipsSeenIds?.includes(id))
+  assert.deepEqual(missing, [], 'preview verification profile marks every feature tip seen')
+  assert.equal(ui.onboardingSettled, true, 'preview verification profile is onboarding-settled')
+  assert.equal(ui.contextualToursAutoEligible, false, 'contextual tours stay off in verification')
+}
+
 async function waitForCanonical(page, description, predicate) {
   const deadline = Date.now() + 20000
   let last = null
@@ -1734,6 +1743,10 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
     )
     savedLayout = JSON.parse(savedRaw)
     persistedReport = await waitForCanonicalPersisted(profileRoot, savedRaw)
+    // The import whitelist intentionally carries only bots, folders and layout. Mark
+    // one-time education surfaces seen through the real IPC path so the restart
+    // verification exercises folder restoration instead of a first-run feature tip.
+    await settlePreviewEducation(page)
   } catch (error) {
     throw new Error(`${error.message}\n--- Electron diagnostics ---\n${app.getDiagnostic()}`, {
       cause: error
