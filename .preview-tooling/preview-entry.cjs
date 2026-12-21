@@ -37,6 +37,53 @@ function writeDiagnostic(stage, details = {}) {
   }
 }
 
+function resolveInitialPath(name) {
+  try {
+    const value = app.getPath(name)
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value
+    }
+  } catch {
+    // Electron may not expose native Windows known-folder paths before ready.
+  }
+  if (name === 'appData') {
+    if (process.platform === 'win32') {
+      if (process.env.APPDATA) {
+        return process.env.APPDATA
+      }
+      if (process.env.USERPROFILE) {
+        return join(process.env.USERPROFILE, 'AppData', 'Roaming')
+      }
+    } else if (process.platform === 'darwin') {
+      if (process.env.HOME) {
+        return join(process.env.HOME, 'Library', 'Application Support')
+      }
+    } else {
+      if (process.env.XDG_CONFIG_HOME) {
+        return process.env.XDG_CONFIG_HOME
+      }
+      if (process.env.HOME) {
+        return join(process.env.HOME, '.config')
+      }
+    }
+  }
+  if (name === 'home') {
+    const home = process.env.USERPROFILE || process.env.HOME
+    if (home) {
+      return home
+    }
+  }
+  throw new Error(`Preview could not resolve its ${name} path before startup`)
+}
+
+function readConfiguredPath(name) {
+  try {
+    return app.getPath(name)
+  } catch (error) {
+    return `unavailable: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
 process.once('exit', (code) => writeDiagnostic('process-exit', { code }))
 process.on('uncaughtExceptionMonitor', (error, origin) => {
   writeDiagnostic('uncaught-exception', { origin, error: describeError(error) })
@@ -48,8 +95,8 @@ writeDiagnostic('entry-start', {
   node: process.versions.node
 })
 
-const originalAppData = app.getPath('appData')
-const originalHome = app.getPath('home')
+const originalAppData = resolveInitialPath('appData')
+const originalHome = resolveInitialPath('home')
 const paths = guard.resolvePreviewPaths({ appData: originalAppData, home: originalHome })
 guard.assertSafePreviewProfile(paths)
 writeDiagnostic('paths-resolved', {
@@ -116,11 +163,11 @@ if (paths.platform === 'win32') {
 app.setAsDefaultProtocolClient = () => false
 app.setAppUserModelId(identity.APP_ID)
 writeDiagnostic('paths-configured', {
-  appData: app.getPath('appData'),
-  userData: app.getPath('userData'),
-  sessionData: app.getPath('sessionData'),
-  home: app.getPath('home'),
-  temp: app.getPath('temp'),
+  appData: readConfiguredPath('appData'),
+  userData: readConfiguredPath('userData'),
+  sessionData: readConfiguredPath('sessionData'),
+  home: readConfiguredPath('home'),
+  temp: readConfiguredPath('temp'),
   userDataDirSwitch: app.commandLine.hasSwitch('user-data-dir')
 })
 
