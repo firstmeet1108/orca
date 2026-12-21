@@ -4,8 +4,17 @@ import {
   matchesDragPointerMove,
   type DragPointerSession
 } from '@/components/sidebar/worktree-list/drag/drag-pointer-match'
+import { botFolderId, botFolderKey } from '../../../../shared/bots/bot-folder-tree'
 import { saveFolders } from './bot-folder-storage'
-import { moveToFolder, reorderFolder, type FolderLayout } from './bot-sidebar-folders'
+import {
+  botFolderPath,
+  indexBotFolders,
+  moveToFolder,
+  reorderFolder,
+  type BotFolder,
+  type FolderLayout,
+  type FolderPlacement
+} from './bot-sidebar-folders'
 import type { BotSidebarSelectionEntry as Entry } from './use-bot-sidebar-selection'
 
 export type FolderDrag = {
@@ -15,78 +24,95 @@ export type FolderDrag = {
   clearSelection: () => void
 }
 
-function targetAt(list: HTMLElement, point: PointerEvent, dragId: string, manual: boolean) {
+const rowSelector = '[data-bot-folder],[data-bot-sidebar-entry]'
+
+function rowKey(row: HTMLElement): string | undefined {
+  return row.dataset.botFolder ? botFolderKey(row.dataset.botFolder) : row.dataset.botSidebarEntry
+}
+
+function targetAt(
+  list: HTMLElement,
+  point: PointerEvent,
+  dragId: string,
+  manual: boolean,
+  byKey: ReadonlyMap<string, BotFolder>,
+  keys: readonly string[]
+): { element: HTMLElement; place: FolderPlacement } | null {
   const el = document.elementFromPoint(point.clientX, point.clientY)
   const rootTarget = el?.closest<HTMLElement>(
     '[data-sidebar-section-header="bots"],[data-bot-no-folder]'
   )
-  const folderDrag = dragId.startsWith('folder:')
-  if (rootTarget && !folderDrag) {
-    return { element: rootTarget, folder: null }
+  const draggedFolder = botFolderId(dragId)
+  if (rootTarget && keys.some((key) => byKey.has(key) || botFolderId(key) !== undefined)) {
+    return { element: rootTarget, place: { folder: null } }
   }
-  const element = el?.closest<HTMLElement>(
-    folderDrag
-      ? '[data-bot-folder],[data-bot-parent-folder],[data-bot-sidebar-entry]'
-      : '[data-bot-folder],[data-bot-sidebar-entry]'
-  )
+  let element = el?.closest<HTMLElement>(rowSelector)
   if (!element || !list.contains(element)) {
     return null
   }
-  const folder = element.dataset.botFolder
+  let relativeTo = rowKey(element)
+  if (!relativeTo || keys.includes(relativeTo)) {
+    return null
+  }
+  const folder = botFolderId(relativeTo)
   const header = folder ? element.querySelector<HTMLElement>('[data-bot-folder-header]') : null
   const rect = (header ?? element).getBoundingClientRect()
   const fraction = (point.clientY - rect.top) / rect.height
   const center = fraction >= 0.25 && fraction <= 0.75
-  const parent = element.closest<HTMLElement>('[data-bot-parent-folder]')?.dataset.botParentFolder
-  const source =
-    folderDrag &&
-    (center || parent) &&
-    list.querySelector(`[data-bot-folder="${CSS.escape(dragId.slice(7))}"]`)
-  const after = source
-    ? Boolean(source.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
-    : fraction > 0.5
-  const targetFolder = folder ?? parent
-  if (targetFolder && (folderDrag || folder)) {
-    const relativeTo = `folder:${targetFolder}`
-    if (relativeTo === dragId) {
-      return null
-    }
-    if (!folderDrag && (!manual || center || fraction > 1)) {
-      return { element, folder: targetFolder }
-    }
-    // Crossing a folder moves past its expanded members too.
-    const key = CSS.escape(targetFolder)
-    const rows = list.querySelectorAll<HTMLElement>(
-      `[data-bot-folder="${key}"],[data-bot-parent-folder="${key}"]`
-    )
-    return { element: rows[after ? rows.length - 1 : 0] ?? element, relativeTo, after }
-  }
-  const relativeTo = element.dataset.botSidebarEntry
-  if (!relativeTo || relativeTo === dragId) {
+  const path = botFolderPath(byKey, relativeTo)
+  if (draggedFolder && path.some(({ id }) => id === draggedFolder)) {
     return null
   }
-  if (!manual) {
-    if (!parent) {
+  const parent = path[0]?.id ?? null
+  if (folder && (center || fraction > 1 || (!manual && !draggedFolder))) {
+    return { element, place: { folder } }
+  }
+  if (!manual && !folder) {
+    if (parent === null) {
       return null
     }
-    const header = list.querySelector<HTMLElement>(`[data-bot-folder="${CSS.escape(parent)}"]`)
-    return { element: header ?? element, folder: parent }
+    element =
+      list.querySelector<HTMLElement>(`[data-bot-folder="${CSS.escape(parent)}"]`) ?? element
+    if (!draggedFolder) {
+      return { element, place: { folder: parent } }
+    }
+    relativeTo = botFolderKey(parent)
   }
-  return { element, relativeTo, after }
+  const after = fraction > 0.5
+  const targetFolder = botFolderId(relativeTo)
+  if (targetFolder && after) {
+    const rows = list.querySelectorAll<HTMLElement>(rowSelector)
+    // An after marker belongs below the folder's visible subtree.
+    for (let index = rows.length - 1; index >= 0; index--) {
+      const row = rows[index]!
+      const key = rowKey(row)
+      if (key && botFolderPath(byKey, key).some(({ id }) => id === targetFolder)) {
+        element = row
+        break
+      }
+    }
+  }
+  return {
+    element,
+    place: { folder: byKey.get(relativeTo)?.id ?? null, relativeTo, after }
+  }
 }
 
 export function useBotFolderDrag(
   listRef: RefObject<HTMLDivElement | null>,
   id: string | null,
   sessionRef: RefObject<DragPointerSession | null>,
-  manual: boolean
+  manual: boolean,
+  layout: FolderLayout | undefined,
+  keys: readonly string[]
 ) {
   useLayoutEffect(() => {
     const list = listRef.current
     const session = sessionRef.current
-    if (!list || !id || !session) {
+    if (!list || !id || !session || !layout) {
       return
     }
+    const { byKey } = indexBotFolders(layout.folders)
     let marked: HTMLElement | undefined
     let pointer: PointerEvent | null = null
     let frame: number | undefined
@@ -100,8 +126,9 @@ export function useBotFolderDrag(
       if (!list || !id || !pointer) {
         return
       }
-      const target = targetAt(list, pointer, id, manual)
-      const position = target?.after === undefined ? 'inside' : target.after ? 'after' : 'before'
+      const target = targetAt(list, pointer, id, manual, byKey, keys)
+      const after = target?.place.after
+      const position = after === undefined ? 'inside' : after ? 'after' : 'before'
       if (marked && marked === target?.element && marked.dataset.botFolderDrop === position) {
         return
       }
@@ -138,7 +165,7 @@ export function useBotFolderDrag(
       window.removeEventListener('pointerup', release, true)
       list.removeEventListener('scroll', scheduleDraw)
     }
-  }, [id, listRef, manual, sessionRef])
+  }, [id, listRef, manual, sessionRef, layout, keys])
 }
 
 export function dropInBotFolders(
@@ -152,32 +179,28 @@ export function dropInBotFolders(
   if (!list) {
     return
   }
-  const target = targetAt(list, event, id, manual)
+  const { byKey } = indexBotFolders(drag.layout.folders)
+  const target = targetAt(list, event, id, manual, byKey, keys)
   if (!target) {
     return
   }
-  const savedIds = drag.savedEntries.map((e) => e.id)
-  if (id.startsWith('folder:')) {
-    const { relativeTo, after } = target
-    if (relativeTo && after !== undefined) {
-      void saveFolders((layout) =>
-        reorderFolder(layout, id, relativeTo, after, manual ? savedIds : undefined)
-      )
+  const folderDrag = botFolderId(id) !== undefined
+  const savedIds = drag.savedEntries.map((entry) => entry.id)
+  void saveFolders((layout) => {
+    const currentByKey = indexBotFolders(layout.folders).byKey
+    const current = targetAt(list, event, id, manual, currentByKey, keys)
+    if (!current) {
+      return layout
     }
-    return
-  }
-  const { relativeTo, after } = target
-  if (relativeTo && keys.includes(relativeTo)) {
-    return
-  }
-  const folder =
-    target.folder ??
-    drag.layout.folders.find((f) => relativeTo && f.keys.includes(relativeTo))?.id ??
-    null
-  void saveFolders((layout) =>
-    moveToFolder(layout, keys, { folder, relativeTo, after }, savedIds)
-  ).then((saved) => {
-    if (saved) {
+    const place = current.place
+    const currentParent = folderDrag ? (currentByKey.get(id)?.id ?? null) : null
+    if (!manual && folderDrag && place.relativeTo && place.folder === currentParent) {
+      return reorderFolder(layout, id, place.relativeTo, place.after === true)
+    }
+    const looseOrder = !manual && folderDrag && place.folder === null ? [] : savedIds
+    return moveToFolder(layout, keys, place, looseOrder)
+  }).then((saved) => {
+    if (saved && !folderDrag) {
       drag.clearSelection()
     }
   })

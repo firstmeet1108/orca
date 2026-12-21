@@ -12,17 +12,19 @@ import {
 import type { Bot } from '../../../../shared/bot-types'
 import { botsListIsCyclable, planBotsCycleRows } from './bots-keyboard-cycle-rows'
 import { openBotFromSidebar } from './BotRow'
+import { revealBotSidebarRow } from './reveal-bot-sidebar-row'
+import { readSidebarCycleOrigin } from '@/components/sidebar/worktree-list/navigation/sidebar-keyboard-cycle-state'
 
 type CycleBotEntry = { id: string; bot: Bot; home: { id: string } }
 /** A list entry: a bot's row, or a group's, which is not a stop. */
 type CycleListEntry = ({ kind: 'bot' } & CycleBotEntry) | { kind: 'group' }
 
 /**
- * Hands the Previous/Next workspace shortcut the Bots rows on screen, in order: one per bot, read
- * at key press so folds, search and reordering apply. Worker lines under a bot are not stops.
+ * Hands the Previous/Next shortcut one stop per bot in sidebar order, including folded folders.
  */
 export function useBotsKeyboardCyclePublication(args: {
   entries: readonly CycleListEntry[]
+  foldersEnabled: boolean
   listRef: React.RefObject<HTMLDivElement | null>
   /** The list is unfolded and has rows. */
   listShown: boolean
@@ -41,6 +43,7 @@ export function useBotsKeyboardCyclePublication(args: {
 
 function readCycleEntries(args: {
   entries: readonly CycleListEntry[]
+  foldersEnabled: boolean
   listRef: React.RefObject<HTMLDivElement | null>
   listShown: boolean
   onOpenBot: () => void
@@ -74,7 +77,25 @@ function readCycleEntries(args: {
       entryKey: row.owner.entryKey,
       worktreeId: row.worktreeId,
       executionHostId: row.executionHostId,
-      open: () => openBotFromSidebar(row.owner.bot, args.onOpenBot)
+      open: () =>
+        openBotFromSidebar(row.owner.bot, () => {
+          args.onOpenBot()
+          if (args.foldersEnabled) {
+            revealBotSidebarRow({
+              sidebarKey: row.owner.entryKey,
+              isCurrent: () => {
+                const origin = readSidebarCycleOrigin(useAppStore.getState())
+                return (
+                  args.listRef.current === list &&
+                  origin.worktreeId === row.worktreeId &&
+                  origin.executionHostId === row.executionHostId
+                )
+              },
+              focusName: false,
+              getList: () => args.listRef.current
+            })
+          }
+        })
     }))
 }
 

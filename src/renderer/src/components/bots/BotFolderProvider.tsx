@@ -14,7 +14,14 @@ import { FolderMenuContext, type FolderAction } from './BotFolderMenu'
 import { toast } from 'sonner'
 import { useTranslate } from '@/i18n/use-translate'
 import { saveFolders } from './bot-folder-storage'
-import { moveToFolder, type FolderLayout } from './bot-sidebar-folders'
+import { botFolderId, botFolderKey } from '../../../../shared/bots/bot-folder-tree'
+import {
+  indexBotFolders,
+  listBotFolders,
+  moveToFolder,
+  unfoldFolderPath,
+  type FolderLayout
+} from './bot-sidebar-folders'
 import { botSidebarVirtualScrollers } from './bot-sidebar-virtual-scroll'
 import type { BotSidebarSelectionEntry, BotSidebarRowSelection } from './use-bot-sidebar-selection'
 const FolderDialog = lazyWithPreload(
@@ -27,7 +34,7 @@ export function BotFolderProvider({
   children,
   enabled,
   layout,
-  manualRootIds,
+  manual,
   savedEntries,
   selectionForEntry,
   listRef,
@@ -36,7 +43,7 @@ export function BotFolderProvider({
   startWithFolder?: boolean
   children: ReactNode
   enabled: boolean
-  manualRootIds?: readonly string[]
+  manual: boolean
   layout: FolderLayout
   savedEntries: readonly BotSidebarSelectionEntry[]
   selectionForEntry: (entry: BotSidebarSelectionEntry) => BotSidebarRowSelection
@@ -71,7 +78,7 @@ export function BotFolderProvider({
         if (header) {
           revealElementInScrollContainer(list, header, 'instant')
         } else {
-          botSidebarVirtualScrollers.get(list)?.(`folder:${id}`)
+          botSidebarVirtualScrollers.get(list)?.(botFolderKey(id))
         }
       })
     }
@@ -95,35 +102,45 @@ export function BotFolderProvider({
     () =>
       enabled
         ? {
-            layout,
-            rootIds: manualRootIds ?? layout.folders.map((f) => `folder:${f.id}`),
-            manualOrder: manualRootIds ? savedEntries.map((entry) => entry.id) : undefined,
+            byKey: indexBotFolders(layout.folders).byKey,
+            choices: listBotFolders(layout),
+            manualOrder: manual ? savedEntries.map((entry) => entry.id) : undefined,
             edit: (action: FolderAction) => {
               revision.current++
               setFolderAction(action)
             },
             move: (keys: readonly string[], id: string | null) => {
               const ticket = ++revision.current
+              const movedFolder = keys.length === 1 ? botFolderId(keys[0]!) : undefined
+              const revealId = movedFolder ?? id
               void saveFolders((l) => {
                 if (id !== null && !l.folders.some((folder) => folder.id === id)) {
                   toast.error(t('bots.folders.missing', 'The destination folder no longer exists.'))
                   return l
                 }
-                return moveToFolder(
+                const moved = moveToFolder(
                   l,
                   keys,
                   { folder: id },
                   savedEntries.map((entry) => entry.id)
                 )
+                if (moved === l) {
+                  return l
+                }
+                let next = moved
+                for (const key of keys) {
+                  next = unfoldFolderPath(next, key)
+                }
+                return revealId === null ? next : unfoldFolderPath(next, botFolderKey(revealId))
               }).then((saved) => {
                 if (saved && ticket === revision.current) {
-                  finishFolderEdit(id)
+                  finishFolderEdit(revealId)
                 }
               })
             }
           }
         : null,
-    [enabled, layout, manualRootIds, savedEntries, finishFolderEdit, t]
+    [enabled, layout, manual, savedEntries, finishFolderEdit, t]
   )
   return (
     <FolderMenuContext.Provider value={menu}>

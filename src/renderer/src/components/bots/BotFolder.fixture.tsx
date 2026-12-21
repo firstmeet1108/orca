@@ -166,7 +166,10 @@ export const rows = defineFixture({
             kind: 'folder',
             id: value.id,
             folder: value,
-            members: value.name === 'Engineering' ? members : []
+            members: value.name === 'Engineering' ? members : [],
+            depth: 0,
+            siblings: folders.map((item) => item.id),
+            hasChildren: false
           }}
           permissions={new Set()}
           onReview={noop}
@@ -197,7 +200,10 @@ const asking = (open: boolean) =>
                 kind: 'bot' as const,
                 bot,
                 home: makeFolderWorkspace({ id: `home-${bot.id}` })
-              }))
+              })),
+              depth: 0,
+              siblings: [1, 57, 120, 0].map((value) => `asking-${value}`),
+              hasChildren: false
             }}
             permissions={new Set(askingBots.map(botRefKey))}
             onReview={noop}

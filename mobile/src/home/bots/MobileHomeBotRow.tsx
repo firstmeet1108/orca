@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, useState } from 'react'
+import { Fragment, memo, useMemo, useState, type JSX } from 'react'
 import { Users } from 'lucide-react-native'
 import { botHomeWorktreeId } from '../../bots/host-bots-read'
 import { mobileBotRowLimitAndPane } from '../../bots/mobile-bot-row-line'
@@ -17,7 +17,10 @@ import { intlLocaleFor } from '../../i18n/ui-intl-locale'
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { useWindowDimensions, View } from 'react-native'
-import { arrangeByFolders } from '../../../../src/shared/bots/bot-folder-mirror'
+import {
+  arrangeByFoldersTree,
+  type BotFolderTree
+} from '../../../../src/shared/bots/bot-folder-mirror'
 import { spacing } from '../../theme/mobile-theme'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { homeListStylesSheet } from '../home-list-styles'
@@ -171,25 +174,36 @@ export function MobileHomeBotList({
   const t = useMobileTranslation()
   const { fontScale } = useWindowDimensions()
   const arranged = useMemo(() => {
-    const { loose, folders: filed } = arrangeByFolders(
-      listedRows,
-      { folders: [...folders] },
-      (row) => row.key
-    )
+    const {
+      loose,
+      folders: filed,
+      allFolders
+    } = arrangeByFoldersTree(listedRows, { folders: [...folders] }, (row) => row.key)
     const hostLabels = new Map(folders.map((folder) => [folder.id, folder.hostLabel]))
     const names = new Map<string, number>()
-    for (const { name } of filed) {
+    for (const { name } of allFolders) {
       names.set(name, (names.get(name) ?? 0) + 1)
     }
     const needsYou = (row: HomeBotRow) => row.needsYou > 0 || waiting(row) > 0
+    const waitingById = new Map(
+      allFolders.map((folder) => [
+        folder.id,
+        folder.allRows.reduce((sum, row) => sum + waiting(row), 0)
+      ])
+    )
+    const hostLabelById = new Map(
+      allFolders.map((folder) => [
+        folder.id,
+        (names.get(folder.name) ?? 0) > 1 ? hostLabels.get(folder.id) : undefined
+      ])
+    )
     return {
       first: loose.filter(needsYou),
       rest: loose.filter((row) => !needsYou(row)),
-      folders: filed.map((folder) => ({
-        ...folder,
-        waiting: folder.rows.reduce((sum, row) => sum + waiting(row), 0),
-        hostLabel: (names.get(folder.name) ?? 0) > 1 ? hostLabels.get(folder.id) : undefined
-      }))
+      folders: filed,
+      allFolders,
+      waitingById,
+      hostLabelById
     }
   }, [listedRows, folders])
   const named = useMemo(() => {
@@ -208,7 +222,7 @@ export function MobileHomeBotList({
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(() => new Map())
   // Seed once per folder so a refresh cannot change the phone's disclosure state.
   let seeded: Map<string, boolean> | undefined
-  for (const folder of arranged.folders) {
+  for (const folder of arranged.allFolders) {
     if (!folds.has(folder.id)) {
       seeded ??= new Map(folds)
       seeded.set(folder.id, folder.folded)
@@ -223,6 +237,36 @@ export function MobileHomeBotList({
   const plainRows = (members: HomeBots['rows']) => (
     <MobileHomeBotRows rows={members} grouped plain nameComputer={named} onOpen={onOpen} />
   )
+  const renderFolder = (folder: BotFolderTree<HomeBotRow>): JSX.Element => {
+    const folded = folds.get(folder.id) ?? folder.folded
+    return (
+      <Fragment key={folder.id}>
+        <MobileHomeBotFolderRow
+          name={folder.name}
+          icon={folder.icon}
+          color={folder.color}
+          rows={folder.allRows}
+          waiting={arranged.waitingById.get(folder.id) ?? 0}
+          hostLabel={arranged.hostLabelById.get(folder.id)}
+          folded={folded}
+          depth={folder.depth}
+          t={t}
+          fontScale={fontScale}
+          onToggle={() => setFolds((prev) => new Map(prev).set(folder.id, !folded))}
+        />
+        {folded ? null : (
+          <>
+            {folder.rows.length > 0 ? (
+              <View style={{ paddingLeft: spacing.md * (folder.depth + 1) }}>
+                {plainRows(folder.rows)}
+              </View>
+            ) : null}
+            {folder.children.map(renderFolder)}
+          </>
+        )}
+      </Fragment>
+    )
+  }
   return (
     <View style={[list.group, { marginTop: spacing.sm }]}>
       {narrowed ? (
@@ -230,23 +274,7 @@ export function MobileHomeBotList({
       ) : (
         <>
           {plainRows(arranged.first)}
-          {arranged.folders.map((folder) => {
-            const folded = folds.get(folder.id) ?? folder.folded
-            return (
-              <Fragment key={folder.id}>
-                <MobileHomeBotFolderRow
-                  {...folder}
-                  t={t}
-                  fontScale={fontScale}
-                  folded={folded}
-                  onToggle={() => setFolds((prev) => new Map(prev).set(folder.id, !folded))}
-                />
-                {folded ? null : (
-                  <View style={{ paddingLeft: spacing.md }}>{plainRows(folder.rows)}</View>
-                )}
-              </Fragment>
-            )
-          })}
+          {arranged.folders.map(renderFolder)}
           {plainRows(arranged.rest)}
         </>
       )}

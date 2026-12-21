@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest'
-import { arrangeByFolders, botFolderMirrorOf, normalizeBotFolderMirror } from './bot-folder-mirror'
+import {
+  arrangeByFolders,
+  arrangeByFoldersTree,
+  botFolderMirrorOf,
+  normalizeBotFolderMirror
+} from './bot-folder-mirror'
 
 it('places every row once in phone order despite stale or conflicting folder claims', () => {
   const mirror = normalizeBotFolderMirror({
@@ -85,4 +90,90 @@ it('drops a picture or a bad field from a copy it reads, and keeps the folder', 
     ['Odd', { type: 'lucide', name: 'constructor' }, '#ffffff']
   ])
   expect(read.folders.every((entry) => entry.keys.length === 1)).toBe(true)
+})
+
+it('keeps flat mirror output unchanged and carries nested parents without structural keys', () => {
+  const flat = botFolderMirrorOf({
+    folders: [
+      { id: 'work', name: 'Work', folded: true, keys: ['local/a'], icon: 'Flask', color: '#abc' }
+    ]
+  })
+  expect(JSON.stringify(flat)).toBe(
+    JSON.stringify({
+      folders: [
+        {
+          id: 'work',
+          name: 'Work',
+          folded: true,
+          keys: ['local/a'],
+          icon: { type: 'lucide', name: 'Flask' },
+          color: '#aabbcc'
+        }
+      ]
+    })
+  )
+  expect('parentId' in flat.folders[0]!).toBe(false)
+  const nested = botFolderMirrorOf({
+    folders: [
+      { id: 'root', name: 'Root', folded: false, keys: ['local/a', 'folder:child'] },
+      { id: 'child', name: 'Child', folded: false, keys: ['local/b'], parentId: 'root' }
+    ]
+  })
+  expect(nested.folders).toEqual([
+    { id: 'root', name: 'Root', folded: false, keys: ['local/a'] },
+    { id: 'child', name: 'Child', folded: false, keys: ['local/b'], parentId: 'root' }
+  ])
+  expect(normalizeBotFolderMirror(JSON.parse(JSON.stringify(nested)))).toEqual(nested)
+})
+
+it('breaks missing, self and cyclic mirror parents while retaining every folder and member', () => {
+  const mirror = normalizeBotFolderMirror({
+    folders: [
+      { id: 'a', name: 'A', keys: ['local/a', 'folder:b'], parentId: 'missing' },
+      { id: 'b', name: 'B', keys: ['local/b', 'folder:a'], parentId: 'a' },
+      { id: 'c', name: 'C', keys: ['local/c'], parentId: 'c' }
+    ]
+  })
+  expect(mirror.folders).toEqual([
+    { id: 'a', name: 'A', folded: false, keys: ['local/a'] },
+    { id: 'b', name: 'B', folded: false, keys: ['local/b'], parentId: 'a' },
+    { id: 'c', name: 'C', folded: false, keys: ['local/c'] }
+  ])
+})
+
+it('arranges nested folders recursively and keeps empty ancestors with descendant rows', () => {
+  const mirror = normalizeBotFolderMirror({
+    folders: [
+      { id: 'root', name: 'Root', keys: [] },
+      { id: 'child', name: 'Child', keys: ['local/b'], parentId: 'root' },
+      { id: 'leaf', name: 'Leaf', keys: ['local/c'], parentId: 'child' }
+    ]
+  })
+  const rows = ['local/a', 'local/b', 'local/c', 'local/d']
+  const arranged = arrangeByFoldersTree(rows, mirror, (row) => (row === 'local/d' ? null : row))
+  expect(arranged.loose).toEqual(['local/a', 'local/d'])
+  expect(arranged.folders).toHaveLength(1)
+  expect(arranged.folders[0]).toMatchObject({
+    id: 'root',
+    depth: 0,
+    rows: [],
+    allRows: ['local/b', 'local/c'],
+    children: [
+      {
+        id: 'child',
+        parentId: 'root',
+        depth: 1,
+        rows: ['local/b'],
+        allRows: ['local/b', 'local/c'],
+        children: [
+          { id: 'leaf', parentId: 'child', depth: 2, rows: ['local/c'], allRows: ['local/c'] }
+        ]
+      }
+    ]
+  })
+  expect(arranged.allFolders.map((folder) => [folder.id, folder.depth])).toEqual([
+    ['root', 0],
+    ['child', 1],
+    ['leaf', 2]
+  ])
 })

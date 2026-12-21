@@ -1,4 +1,5 @@
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
+import { botFolderKey } from '../../../../shared/bots/bot-folder-tree'
 import { useMemo, useRef, useState } from 'react'
 import { BotFolderMembers } from './BotFolderMembers'
 import { Button } from '@/components/ui/button'
@@ -19,9 +20,12 @@ import { BotFolderIconPopover } from './BotFolderIconPopover'
 import { BARE_HEADING_CLASS } from './new-bot-bare-fields'
 import { FolderGlyph, folderTint, type FolderAction } from './BotFolderMenu'
 import {
+  createBotFolder,
   deleteBotFolder,
   folderNameKey,
+  indexBotFolders,
   moveToFolder,
+  unfoldFolderPath,
   type BotFolder,
   type FolderLayout
 } from './bot-sidebar-folders'
@@ -43,6 +47,8 @@ export function BotFolderDialog({
 }) {
   const t = useTranslate()
   const folder = action.kind === 'new' ? null : action.folder
+  const parentId = action.kind === 'new' ? (action.parentId ?? null) : null
+  const parent = folder && indexBotFolders(layout.folders).byKey.get(botFolderKey(folder.id))
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(folder?.name ?? '')
   const [appearance, setAppearance] = useState<Pick<BotFolder, 'icon' | 'color'>>({
@@ -79,7 +85,9 @@ export function BotFolderDialog({
     ? eligible.filter(({ entry }) => selected.has(entry.id)).map(({ entry }) => entry.id)
     : keys
   const title = {
-    new: t('bots.folders.new', 'New folder'),
+    new: parentId
+      ? t('bots.folders.newChild', 'New subfolder')
+      : t('bots.folders.new', 'New folder'),
     rename: t('bots.folders.rename', 'Rename folder'),
     icon: t('bots.folders.icon', 'Change icon'),
     add: t('bots.folders.add', 'Add bots or group chats'),
@@ -92,51 +100,65 @@ export function BotFolderDialog({
     setSaving(true)
     const id = folder?.id ?? createNonSecureContextUuid()
     const entryIds = entries.map((entry) => entry.id)
-    const saved = await saveFolders((value) => {
-      if (naming && duplicate(value)) {
-        return value
-      }
-      if (creating) {
-        const next: BotFolder = { id, name: name.trim(), ...appearance, folded: false, keys: [] }
-        return moveToFolder(
-          { ...value, folders: [next, ...value.folders] },
-          chosen,
-          { folder: id },
-          entryIds
-        )
-      }
-      const current = value.folders.find((f) => f.id === id)
-      if (!current || !folder || current.name !== folder.name) {
-        return value
-      }
-      if (
-        action.kind === 'icon' &&
-        (current.color !== folder.color ||
-          JSON.stringify(current.icon) !== JSON.stringify(folder.icon))
-      ) {
-        return value
-      }
-      if (deleting) {
-        const original = new Set(folder.keys)
-        if (current.keys.some((key) => !original.has(key))) {
+    const saved = await saveFolders(
+      (value) => {
+        if (naming && duplicate(value)) {
           return value
         }
-        return deleteBotFolder(value, id)
-      }
-      const updated = {
-        ...value,
-        folders: value.folders.map((f) =>
-          f.id !== id
-            ? f
-            : adding
-              ? { ...f, folded: false }
-              : action.kind === 'icon'
-                ? { ...f, ...appearance }
-                : { ...f, name: name.trim() }
-        )
-      }
-      return adding ? moveToFolder(updated, chosen, { folder: id }, entryIds) : updated
-    }, creating)
+        if (creating) {
+          const folder: BotFolder = {
+            id,
+            name: name.trim(),
+            ...appearance,
+            folded: false,
+            keys: []
+          }
+          const next = createBotFolder(value, folder, parentId)
+          return next === value
+            ? value
+            : unfoldFolderPath(
+                moveToFolder(next, chosen, { folder: id }, entryIds),
+                botFolderKey(id)
+              )
+        }
+        const current = value.folders.find((f) => f.id === id)
+        if (!current || !folder || current.name !== folder.name) {
+          return value
+        }
+        if (
+          action.kind === 'icon' &&
+          (current.color !== folder.color ||
+            JSON.stringify(current.icon) !== JSON.stringify(folder.icon))
+        ) {
+          return value
+        }
+        if (deleting) {
+          const original = new Set(folder.keys)
+          if (
+            current.keys.some((key) => !original.has(key)) ||
+            indexBotFolders(value.folders).byKey.get(botFolderKey(id))?.id !== parent?.id
+          ) {
+            return value
+          }
+          return deleteBotFolder(value, id, entryIds)
+        }
+        const updated = {
+          ...value,
+          folders: value.folders.map((f) =>
+            f.id !== id
+              ? f
+              : adding
+                ? { ...f, folded: false }
+                : action.kind === 'icon'
+                  ? { ...f, ...appearance }
+                  : { ...f, name: name.trim() }
+          )
+        }
+        const next = adding ? moveToFolder(updated, chosen, { folder: id }, entryIds) : updated
+        return unfoldFolderPath(next, botFolderKey(id))
+      },
+      creating && parentId === null
+    )
     setSaving(false)
     if (saved) {
       onSaved(deleting ? null : id)
@@ -166,11 +188,17 @@ export function BotFolderDialog({
             {action.kind === 'icon'
               ? name
               : deleting
-                ? t(
-                    'bots.folders.keep',
-                    'Delete “{{name}}”? Bots and group chats return to the top level. All conversations are kept.',
-                    { name }
-                  )
+                ? parent
+                  ? t(
+                      'bots.folders.keepInParent',
+                      'Delete “{{name}}”? Its bots, group chats, and subfolders move up to “{{parent}}”. All conversations are kept.',
+                      { name, parent: parent.name }
+                    )
+                  : t(
+                      'bots.folders.keepAtTop',
+                      'Delete “{{name}}”? Its bots, group chats, and subfolders move to the top level. All conversations are kept.',
+                      { name }
+                    )
                 : adding
                   ? t('bots.folders.moveInto', 'Move the selected entries into “{{name}}”.', {
                       name

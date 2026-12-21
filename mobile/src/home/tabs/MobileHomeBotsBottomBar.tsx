@@ -34,16 +34,43 @@ export function filterHomeBotRows(
   if (words === '' && homeBotsFilterCount(filter) === 0) {
     return rows
   }
-  const inFoundFolder =
-    words !== '' &&
-    new Set(
-      folders.flatMap((folder) => (folder.name.toLowerCase().includes(words) ? folder.keys : []))
-    )
+  const inFoundFolder = new Set<string>()
+  const children = new Map<string, HomeBotFolder[]>()
+  for (const folder of folders) {
+    if (folder.parentId) {
+      const list = children.get(folder.parentId)
+      if (list) {
+        list.push(folder)
+      } else {
+        children.set(folder.parentId, [folder])
+      }
+    }
+  }
+  if (words !== '') {
+    const collect = (folder: HomeBotFolder, seen: Set<string>): void => {
+      if (seen.has(folder.id)) {
+        return
+      }
+      seen.add(folder.id)
+      for (const key of folder.keys) {
+        inFoundFolder.add(key)
+      }
+      for (const child of children.get(folder.id) ?? []) {
+        collect(child, seen)
+      }
+    }
+    for (const folder of folders) {
+      if (folder.name.toLowerCase().includes(words)) {
+        collect(folder, new Set())
+      }
+    }
+  }
+  const searching = words !== ''
   return rows.filter(
     (row) =>
       (!filter.needsYouOnly || row.needsYou > 0) &&
       (filter.showPaused || row.kind !== 'bot' || !row.bot.paused) &&
-      (!inFoundFolder ||
+      (!searching ||
         row.title.toLowerCase().includes(words) ||
         row.hostLabel.toLowerCase().includes(words) ||
         inFoundFolder.has(row.key))

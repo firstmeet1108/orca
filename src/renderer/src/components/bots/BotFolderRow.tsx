@@ -29,7 +29,13 @@ import { useFolderAttention, type FolderReview } from './bot-folder-attention'
 import { saveFolders } from './bot-folder-storage'
 import { reorderFolder, type FolderRow } from './bot-sidebar-folders'
 import { cn } from '@/lib/class-names'
-import { FolderMenuContext, FolderGlyph, folderTint } from './BotFolderMenu'
+import {
+  botFolderIndent,
+  FolderMenuContext,
+  FolderGlyph,
+  folderTint,
+  MoveToBotFolder
+} from './BotFolderMenu'
 import { BOT_SIDEBAR_ROW_CLASS_NAME } from './BotSidebarRow'
 import type { BotSidebarSelectionEntry as Entry } from './use-bot-sidebar-selection'
 
@@ -40,10 +46,10 @@ function FolderActions({ row, context = false }: { row: FolderRow<Entry>; contex
     return null
   }
   const { folder } = row
-  const { rootIds, manualOrder, edit } = menu
-  const index = rootIds.indexOf(row.id)
+  const { manualOrder, edit } = menu
+  const index = row.siblings.indexOf(row.id)
   const shift = (step: number) => {
-    const target = rootIds[index + step]
+    const target = row.siblings[index + step]
     if (target) {
       void saveFolders((l) => reorderFolder(l, row.id, target, step > 0, manualOrder))
     }
@@ -56,6 +62,10 @@ function FolderActions({ row, context = false }: { row: FolderRow<Entry>; contex
         <Plus />
         {t('bots.folders.add', 'Add bots or group chats')}
       </Item>
+      <Item onSelect={() => edit({ kind: 'new', parentId: folder.id, keys: [] })}>
+        <Plus />
+        {t('bots.folders.newChild', 'New subfolder')}
+      </Item>
       <Item onSelect={() => edit({ kind: 'icon', folder })}>
         <Palette />
         {t('bots.folders.icon', 'Change icon')}
@@ -65,11 +75,12 @@ function FolderActions({ row, context = false }: { row: FolderRow<Entry>; contex
         {t('bots.folders.rename', 'Rename folder')}
       </Item>
       <Separator />
+      <MoveToBotFolder keys={[row.id]} folder={folder} context={context} />
       <Item disabled={index <= 0} onSelect={() => shift(-1)}>
         <ArrowUp />
         {t('bots.folders.up', 'Move up')}
       </Item>
-      <Item disabled={index === rootIds.length - 1} onSelect={() => shift(1)}>
+      <Item disabled={index === row.siblings.length - 1} onSelect={() => shift(1)}>
         <ArrowDown />
         {t('bots.folders.down', 'Move down')}
       </Item>
@@ -147,7 +158,11 @@ export function BotFolderRow({
   const { folder, members } = row
   const unread = folder.folded && members.some((e) => e.home.isUnread)
   return (
-    <div data-bot-folder={folder.id} className={cn('rounded-lg', dragging && 'opacity-50')}>
+    <div
+      data-bot-folder={folder.id}
+      className={cn('rounded-lg', dragging && 'opacity-50')}
+      style={botFolderIndent(row.depth)}
+    >
       <ContextMenu>
         <ContextMenuTrigger asChild>
           {/* A bot row's frame and two lines, so folders and bots share one height and left edge. */}
@@ -164,7 +179,7 @@ export function BotFolderRow({
               void saveFolders((l) => ({
                 ...l,
                 folders: l.folders.map((f) =>
-                  f.id === folder.id ? { ...f, folded: !folder.folded } : f
+                  f.id === folder.id ? { ...f, folded: !f.folded } : f
                 )
               }))
             }
@@ -244,7 +259,7 @@ export function BotFolderRow({
           <FolderActions row={row} context />
         </ContextMenuContent>
       </ContextMenu>
-      {!folder.folded && !members.length && (!filtered || showFilterHint) && (
+      {!folder.folded && !row.hasChildren && !members.length && (!filtered || showFilterHint) && (
         <div className="pl-3">
           {filtered ? (
             <p className="px-2.5 py-1 text-xs text-muted-foreground">

@@ -158,3 +158,66 @@ it("prefers the bot's own computer, and leaves it loose when two others disagree
     })
   }
 })
+
+function nestedComputer(
+  pairedHostId: string,
+  installationId: string,
+  botIds: readonly string[],
+  folders: readonly {
+    id: string
+    name: string
+    keys: string[]
+    parentId?: string
+  }[]
+) {
+  const base = computer(pairedHostId, LOCAL_EXECUTION_HOST_ID, installationId, botIds)
+  return {
+    ...base,
+    answer: {
+      ...base.answer,
+      folders: { folders: folders.map((folder) => ({ folded: false, ...folder })) }
+    }
+  }
+}
+
+it('maps nested desktop folders with host-qualified parents and keeps empty ancestors', () => {
+  const desktop = nestedComputer(
+    'studio',
+    'install-studio',
+    ['chief', 'docs'],
+    [
+      { id: 'root', name: 'Root', keys: [] },
+      { id: 'child', name: 'Child', keys: ['local/chief', 'local/docs'], parentId: 'root' },
+      { id: 'empty', name: 'Empty', keys: [], parentId: 'root' }
+    ]
+  )
+  const bots = home(['studio'], [desktop])
+  expect(placed(bots)).toEqual({
+    folders: { 'studio/root': [], 'studio/child': ['chief', 'docs'] },
+    loose: []
+  })
+  expect(homeBotFolders(bots.folderSource).map(({ id, parentId }) => [id, parentId])).toEqual([
+    ['studio/root', undefined],
+    ['studio/child', 'studio/root']
+  ])
+})
+
+it('recovers broken nested parents without losing folders or rows', () => {
+  const desktop = nestedComputer(
+    'studio',
+    'install-studio',
+    ['chief'],
+    [
+      { id: 'a', name: 'A', keys: ['local/chief'], parentId: 'b' },
+      { id: 'b', name: 'B', keys: [], parentId: 'a' }
+    ]
+  )
+  const bots = home(['studio'], [desktop])
+  expect(placed(bots)).toEqual({
+    folders: { 'studio/a': ['chief'], 'studio/b': [] },
+    loose: []
+  })
+  const folders = homeBotFolders(bots.folderSource)
+  expect(folders.find((folder) => folder.id === 'studio/a')?.parentId).toBe('studio/b')
+  expect(folders.find((folder) => folder.id === 'studio/b')?.parentId).toBeUndefined()
+})

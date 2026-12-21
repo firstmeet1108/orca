@@ -165,6 +165,7 @@ export function MobileHomeBotFolderRow(props: {
   /** Its desktop, when another folder has the same name. */
   hostLabel?: string
   folded: boolean
+  depth?: number
   t: Translate
   fontScale: number
   onToggle: () => void
@@ -206,7 +207,11 @@ export function MobileHomeBotFolderRow(props: {
       ]
         .filter(Boolean)
         .join(', ')}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.row,
+        props.depth ? { paddingLeft: spacing.lg + spacing.md * Math.min(props.depth, 8) } : null,
+        pressed && styles.pressed
+      ]}
     >
       <View style={[styles.tile, color && !mark && { backgroundColor: `${color}26` }]}>
         {mark ? (

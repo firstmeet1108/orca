@@ -81,9 +81,17 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger
 } from '@/components/ui/context-menu'
+import {
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger
+} from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
-import type { BotFolder, FolderLayout } from './bot-sidebar-folders'
+import { botFolderKey } from '../../../../shared/bots/bot-folder-tree'
+import { botFolderPath, type BotFolder, type listBotFolders } from './bot-sidebar-folders'
 
 const folderIcons = {
   Layers,
@@ -196,58 +204,103 @@ export function FolderGlyph({
   })
 }
 export type FolderAction =
-  | { kind: 'new'; keys: readonly string[] }
+  | { kind: 'new'; keys: readonly string[]; parentId?: string }
   | { kind: 'rename' | 'icon' | 'delete' | 'add'; folder: BotFolder }
 
 export const FolderMenuContext = createContext<{
-  layout: FolderLayout
-  rootIds: readonly string[]
+  byKey: ReadonlyMap<string, BotFolder>
+  choices: ReturnType<typeof listBotFolders>
   manualOrder?: readonly string[]
   edit: (action: FolderAction) => void
   move: (keys: readonly string[], id: string | null) => void
 } | null>(null)
 
-export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
+export function botFolderIndent(depth: number): CSSProperties | undefined {
+  return depth
+    ? { paddingInlineStart: `calc(var(--spacing) * ${Math.min(depth, 8) * 3})` }
+    : undefined
+}
+
+export function MoveToBotFolder({
+  keys,
+  folder,
+  context = true
+}: {
+  keys: readonly string[]
+  folder?: BotFolder
+  context?: boolean
+}) {
   const menu = useContext(FolderMenuContext)
   const t = useTranslate()
   if (!menu) {
     return null
   }
-  const selected = new Set(keys)
-  const inFolder = menu.layout.folders.some((f) => f.keys.some((key) => selected.has(key)))
+  const parent = folder && menu.byKey.get(botFolderKey(folder.id))
+  const grandparent = parent && menu.byKey.get(botFolderKey(parent.id))
+  const inFolder = keys.some((key) => menu.byKey.has(key))
+  const choices = menu.choices.filter(
+    ({ folder: destination }) =>
+      !folder ||
+      (destination.id !== folder.id &&
+        !botFolderPath(menu.byKey, botFolderKey(destination.id)).some(({ id }) => id === folder.id))
+  )
+  const Sub = context ? ContextMenuSub : DropdownMenuSub
+  const Trigger = context ? ContextMenuSubTrigger : DropdownMenuSubTrigger
+  const Content = context ? ContextMenuSubContent : DropdownMenuSubContent
+  const Item = context ? ContextMenuItem : DropdownMenuItem
+  const Separator = context ? ContextMenuSeparator : DropdownMenuSeparator
   return (
-    <ContextMenuSub>
-      <ContextMenuSubTrigger>
+    <Sub>
+      <Trigger disabled={!!folder && !parent && choices.length === 0}>
         <FolderInput />
         {t('bots.folders.move', 'Move to folder')}
-      </ContextMenuSubTrigger>
-      <ContextMenuSubContent className="w-52">
+      </Trigger>
+      <Content className="w-52">
         <div className="scrollbar-sleek max-h-80 overflow-y-auto">
-          <ContextMenuItem onSelect={() => menu.edit({ kind: 'new', keys })}>
-            <FolderPlus />
-            {t('bots.folders.new', 'New folder')}
-          </ContextMenuItem>
-          {inFolder && (
-            <ContextMenuItem onSelect={() => menu.move(keys, null)}>
-              <FolderMinus />
-              {t('bots.folders.none', 'No folder')}
-            </ContextMenuItem>
+          {!folder && (
+            <Item onSelect={() => menu.edit({ kind: 'new', keys })}>
+              <FolderPlus />
+              {t('bots.folders.new', 'New folder')}
+            </Item>
           )}
-          {menu.layout.folders.length > 0 && <ContextMenuSeparator className="mx-0" />}
-          {menu.layout.folders.map((f) => {
-            const current = f.keys.filter((key) => selected.has(key)).length === keys.length
+          {parent && (
+            <Item onSelect={() => menu.move(keys, grandparent?.id ?? null)}>
+              <FolderMinus />
+              {t('bots.folders.outOneLevel', 'Move up one level')}
+            </Item>
+          )}
+          {inFolder && (
+            <Item onSelect={() => menu.move(keys, null)}>
+              <FolderMinus />
+              {folder
+                ? t('bots.folders.toTop', 'Move to top level')
+                : t('bots.folders.none', 'No folder')}
+            </Item>
+          )}
+          {(!folder || inFolder) && choices.length > 0 && <Separator className="mx-0" />}
+          {choices.map(({ folder: destination, depth }) => {
+            const current = keys.every((key) => menu.byKey.get(key) === destination)
             return (
-              <ContextMenuItem key={f.id} disabled={current} onSelect={() => menu.move(keys, f.id)}>
-                <FolderGlyph folder={f} />
-                <span className="min-w-0 flex-1 truncate" title={f.name}>
-                  {f.name}
+              <Item
+                key={destination.id}
+                disabled={current}
+                onSelect={() => menu.move(keys, destination.id)}
+              >
+                <span
+                  className="flex min-w-0 flex-1 items-center gap-2"
+                  style={botFolderIndent(depth)}
+                >
+                  <FolderGlyph folder={destination} />
+                  <span className="min-w-0 truncate" title={destination.name}>
+                    {destination.name}
+                  </span>
                 </span>
                 {current && <Check />}
-              </ContextMenuItem>
+              </Item>
             )
           })}
         </div>
-      </ContextMenuSubContent>
-    </ContextMenuSub>
+      </Content>
+    </Sub>
   )
 }
