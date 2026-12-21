@@ -1,0 +1,166 @@
+name: Nested Folders Preview (Windows x64)
+
+on:
+  push:
+    tags:
+      - 'nested-folders-build-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nested-folders-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ORCA_BACKGROUND_LAUNCH: '1'
+  NODE_OPTIONS: '--max-old-space-size=4096'
+  NESTED_PREVIEW_VERSION: '1.4.316-preview.1'
+  NESTED_PREVIEW_BASELINE: '1.4.316'
+  ORCA_PREVIEW_VERSION: '1.4.316-preview.1'
+  ORCA_BUILD_COMMIT: ${{ github.sha }}
+
+jobs:
+  windows-x64-preview:
+    if: github.repository == 'firstmeet1108/orca'
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      NESTED_PREVIEW_ASSETS: .build/nested-preview-release
+    steps:
+      - name: Checkout exact build commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate dedicated build tag
+        shell: pwsh
+        run: |
+          $sha = (git rev-parse HEAD).Trim()
+          if ($sha -ne $env:GITHUB_SHA) {
+            throw "Checked out $sha, expected $($env:GITHUB_SHA)."
+          }
+          $tag = "${{ github.ref_name }}"
+          $prefix = "nested-folders-build-$($sha.Substring(0, 7))-"
+          if ($tag -notmatch '^nested-folders-build-[0-9a-f]{7}-[0-9]{14}$' -or -not $tag.StartsWith($prefix)) {
+            throw "Tag '$tag' must be a dedicated nested-folders build tag for $sha."
+          }
+          if ("${{ github.ref }}" -ne "refs/tags/$tag") {
+            throw "Expected a tag ref, got ${{ github.ref }}."
+          }
+
+      - name: Setup pnpm
+        uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Resolve Electron download versions
+        id: electron-versions
+        shell: pwsh
+        run: |
+          node -e "const fs=require('fs');const d=require('./package.json').devDependencies;fs.appendFileSync(process.env.GITHUB_OUTPUT,'versions=electron'+d.electron+'-builder'+d['electron-builder']+'\n')"
+
+      - name: Cache Electron and NSIS downloads
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: nested-preview-win-${{ steps.electron-versions.outputs.versions }}
+          restore-keys: |
+            nested-preview-win-
+
+      - name: Install dependencies
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Run preview tooling tests
+        shell: pwsh
+        env:
+          ORCA_PREVIEW_TEST_TEMP: ${{ runner.temp }}/preview-tooling-tests
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:ORCA_PREVIEW_TEST_TEMP | Out-Null
+          $files = @(Get-ChildItem -LiteralPath .preview-tooling -Filter '*.test.cjs' | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) { throw 'No preview tooling tests found' }
+          & node --test @files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify preview source and packaging gates
+        shell: pwsh
+        run: |
+          node .preview-tooling/verify-preview-source.cjs --require-nested-folders --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare preview version and runtime patches
+        shell: pwsh
+        run: |
+          node .preview-tooling/prepare-preview-build.cjs --version $env:NESTED_PREVIEW_VERSION --baseline-version $env:NESTED_PREVIEW_BASELINE --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build application
+        timeout-minutes: 60
+        run: pnpm run build:release
+
+      - name: Stage preview runtime and folder seed preload
+        shell: pwsh
+        run: |
+          node .preview-tooling/stage-preview-runtime.cjs --version $env:NESTED_PREVIEW_VERSION --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Ensure Electron native runtime
+        run: pnpm run ensure:electron-runtime
+
+      - name: Package Windows x64 NSIS installer
+        timeout-minutes: 30
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+        run: |
+          pnpm exec electron-builder --config .preview-tooling/electron-builder.preview.cjs --win --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage release assets
+        shell: pwsh
+        run: |
+          node .preview-tooling/preview-release-assets.cjs --build-dir .build/nested-folders-preview --license LICENSE --out $env:NESTED_PREVIEW_ASSETS --version $env:NESTED_PREVIEW_VERSION --arch x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify release assets and unpacked preview
+        shell: pwsh
+        run: |
+          node .preview-tooling/verify-preview-package.cjs --mode static --assets $env:NESTED_PREVIEW_ASSETS --license LICENSE --unpacked .build/nested-folders-preview/win-unpacked --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install and verify isolated preview on runner
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          node .preview-tooling/verify-preview-package.cjs --mode runner --assets $env:NESTED_PREVIEW_ASSETS --license LICENSE --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer, license, and checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nested-folders-preview-windows-x64-${{ github.sha }}
+          path: |
+            .build/nested-preview-release/Orca-Nested-Folders-Preview-1.4.316-preview.1-windows-x64.exe
+            .build/nested-preview-release/LICENSE
+            .build/nested-preview-release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
