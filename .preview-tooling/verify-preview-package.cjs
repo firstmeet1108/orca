@@ -1048,32 +1048,114 @@ async function launchPreview({ installDir, root }) {
     page.setDefaultTimeout(45000)
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.waitForFunction(() => Boolean(window.api?.updater?.getVersion))
+    const rendererMessages = []
+    page.on('console', (message) => {
+      const type = message.type()
+      if (type === 'error' || type === 'warning') {
+        rendererMessages.push(`[${type}] ${message.text().slice(0, 600)}`)
+        if (rendererMessages.length > 40) {
+          rendererMessages.shift()
+        }
+      }
+    })
+    page.on('pageerror', (error) => {
+      const text = error && error.message ? error.message : String(error)
+      rendererMessages.push(`[pageerror] ${text.slice(0, 600)}`)
+      if (rendererMessages.length > 40) {
+        rendererMessages.shift()
+      }
+    })
+    let stopReport = null
     return {
       child,
       page,
       getDiagnostic: () => diagnostic,
-      async stop() {
-        try {
-          await browser.close()
-        } catch {
-          // The CDP connection may already be closed by Electron.
+      getRendererMessages: () => [...rendererMessages],
+      getStopReport: () => stopReport,
+      async stop({ graceful = false } = {}) {
+        // Playwright's connectOverCDP browser.close() only drops the CDP socket; Electron keeps
+        // running. Chromium batches localStorage commits (~5s), so an abrupt kill can drop the
+        // final folder layout. Ask the app to quit like a user first so Chromium flushes storage.
+        const report = { startedAt: Date.now(), gracefulRequested: graceful, phases: [] }
+        const exited = () => child.exitCode !== null || child.signalCode !== null
+        const waitExit = async (ms) => {
+          if (!exited()) {
+            await Promise.race([once(child, 'exit'), pause(ms)]).catch(() => {})
+          }
+          return exited()
         }
-        if (child.exitCode === null) {
-          await Promise.race([once(child, 'exit'), pause(5000)]).catch(() => {})
+        if (graceful && !exited()) {
+          const started = Date.now()
+          try {
+            await Promise.race([
+              page.evaluate(() => window.api?.app?.quit?.()).catch(() => {}),
+              pause(2000)
+            ])
+          } catch {
+            // The renderer may disappear while the app is quitting.
+          }
+          await waitExit(12000)
+          report.phases.push({
+            phase: 'app.quit',
+            ms: Date.now() - started,
+            exited: exited(),
+            exitCode: child.exitCode,
+            signalCode: child.signalCode
+          })
         }
-        if (child.exitCode === null) {
+        if (!exited()) {
+          const started = Date.now()
+          try {
+            await browser.close()
+          } catch {
+            // The CDP connection may already be closed by Electron.
+          }
+          await waitExit(5000)
+          report.phases.push({
+            phase: 'browser.close',
+            ms: Date.now() - started,
+            exited: exited(),
+            exitCode: child.exitCode,
+            signalCode: child.signalCode
+          })
+        }
+        if (!exited()) {
+          const started = Date.now()
           child.kill()
-          await Promise.race([once(child, 'exit'), pause(3000)]).catch(() => {})
+          await waitExit(3000)
+          report.phases.push({
+            phase: 'child.kill',
+            ms: Date.now() - started,
+            exited: exited(),
+            exitCode: child.exitCode,
+            signalCode: child.signalCode
+          })
         }
-        if (child.exitCode === null) {
+        if (!exited()) {
+          const started = Date.now()
           await runCommand('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
             allowNonZero: true,
             timeoutMs: 15000
           })
-          await Promise.race([once(child, 'exit'), pause(3000)]).catch(() => {})
+          await waitExit(3000)
+          report.phases.push({
+            phase: 'taskkill',
+            ms: Date.now() - started,
+            exited: exited(),
+            exitCode: child.exitCode,
+            signalCode: child.signalCode
+          })
         }
         child.stdout.destroy()
         child.stderr.destroy()
+        report.totalMs = Date.now() - report.startedAt
+        report.forcedTermination = report.phases.some(
+          (phase) => phase.phase === 'child.kill' || phase.phase === 'taskkill'
+        )
+        report.exitCode = child.exitCode
+        report.signalCode = child.signalCode
+        stopReport = report
+        return report
       }
     }
   } catch (error) {
@@ -1149,6 +1231,109 @@ async function readCanonicalLayout(page) {
     return null
   }
   return JSON.parse(raw)
+}
+
+function localStorageLevelDirs(profileRoot) {
+  const dirs = []
+  for (const candidate of [
+    join(profileRoot, 'Local Storage', 'leveldb'),
+    join(profileRoot, 'session', 'Local Storage', 'leveldb')
+  ]) {
+    if (existsSync(candidate)) {
+      dirs.push(candidate)
+    }
+  }
+  return dirs
+}
+
+function localStorageContainsRaw(profileRoot, raw) {
+  const needles = [Buffer.from(raw, 'utf8'), Buffer.from(raw, 'utf16le')]
+  const files = []
+  let found = false
+  for (const dir of localStorageLevelDirs(profileRoot)) {
+    let names = []
+    try {
+      names = readdirSync(dir)
+    } catch {
+      continue
+    }
+    for (const name of names) {
+      if (!/\.(?:log|ldb)$/i.test(name)) {
+        continue
+      }
+      const path = join(dir, name)
+      try {
+        const stats = lstatSync(path)
+        if (!stats.isFile() || stats.size > 64 * 1024 * 1024) {
+          continue
+        }
+        const bytes = readFileSync(path)
+        files.push({ path, size: stats.size })
+        if (needles.some((needle) => needle.length > 0 && bytes.includes(needle))) {
+          found = true
+        }
+      } catch {
+        // A live LevelDB may rotate files while they are being read.
+      }
+    }
+  }
+  return { found, files }
+}
+
+async function waitForCanonicalPersisted(profileRoot, raw, timeoutMs = 20000) {
+  const started = Date.now()
+  let last = { found: false, files: [] }
+  while (Date.now() - started <= timeoutMs) {
+    last = localStorageContainsRaw(profileRoot, raw)
+    if (last.found) {
+      return { persisted: true, waitedMs: Date.now() - started, files: last.files }
+    }
+    await pause(200)
+  }
+  return { persisted: false, waitedMs: Date.now() - started, files: last.files }
+}
+
+async function describeRendererFolderState(page) {
+  return page.evaluate(() => {
+    const rectInfo = (node) => {
+      const rect = node.getBoundingClientRect()
+      return {
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        top: Math.round(rect.top)
+      }
+    }
+    const folders = [...document.querySelectorAll('[data-bot-folder]')].map((node) => {
+      const header = node.querySelector('[data-bot-folder-header]')
+      const label = header?.querySelector('button[aria-expanded]')
+      const style = getComputedStyle(node)
+      return {
+        id: node.getAttribute('data-bot-folder'),
+        name: label ? label.textContent.trim() : (header?.textContent || '').trim().slice(0, 80),
+        expanded: label ? label.getAttribute('aria-expanded') : null,
+        rect: rectInfo(node),
+        visible: style.visibility !== 'hidden' && style.display !== 'none'
+      }
+    })
+    const entries = [...document.querySelectorAll('[data-bot-sidebar-entry]')].map((node) => ({
+      id: node.getAttribute('data-bot-sidebar-entry'),
+      text: (node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 100),
+      rect: rectInfo(node)
+    }))
+    const list = document.querySelector('[data-bot-sidebar-list]')
+    return {
+      canonical: window.localStorage.getItem('orca.botSidebarFolders.v1'),
+      folders,
+      entries,
+      list: list
+        ? {
+            scrollTop: list.scrollTop,
+            clientHeight: list.clientHeight,
+            scrollHeight: list.scrollHeight
+          }
+        : null
+    }
+  })
 }
 
 async function waitForCanonical(page, description, predicate) {
@@ -1359,6 +1544,7 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
   const page = app.page
   let savedRaw = null
   let savedLayout = null
+  let persistedReport = null
   try {
     const version = await page.evaluate(() => window.api.updater.getVersion())
     assert.equal(version, identity.VERSION, 'renderer updater version')
@@ -1487,50 +1673,90 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
       identity.CANONICAL_FOLDER_KEY
     )
     savedLayout = JSON.parse(savedRaw)
-    await pause(1500)
+    persistedReport = await waitForCanonicalPersisted(profileRoot, savedRaw)
   } catch (error) {
     throw new Error(`${error.message}\n--- Electron diagnostics ---\n${app.getDiagnostic()}`, {
       cause: error
     })
   } finally {
-    await app.stop()
+    await app.stop({ graceful: true })
+  }
+  if (persistedReport && !persistedReport.persisted && savedRaw) {
+    persistedReport = {
+      ...persistedReport,
+      afterGracefulStop: localStorageContainsRaw(profileRoot, savedRaw),
+      stopReport: app.getStopReport()
+    }
   }
 
   const restarted = await launchPreview({ installDir, root })
   try {
     const page = restarted.page
-    await waitVisible(
-      folderHeaderByName(page, FIXTURE_NAMES.destination),
-      'Restarted destination folder visible'
-    )
-    await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restarted child visible')
-    await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.leaf), 'Restarted leaf visible')
-    await waitVisible(botOneRow(page), 'Restarted moved bot visible')
-    await waitVisible(botTwoRow(page), 'Restarted destination bot visible')
-    const restartedRaw = await page.evaluate(
-      (key) => window.localStorage.getItem(key),
-      identity.CANONICAL_FOLDER_KEY
-    )
-    assert.equal(restartedRaw, savedRaw, 'Canonical localStorage survives restart unchanged')
-    await folderHeaderByName(page, FIXTURE_NAMES.destination).click()
-    await waitHidden(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restart fold hides child')
-    await waitHidden(botOneRow(page), 'Restart fold hides moved bot')
-    await folderHeaderByName(page, FIXTURE_NAMES.destination).click()
-    await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restart expand restores child')
-    await waitVisible(botOneRow(page), 'Restart expand restores bot')
+    try {
+      await waitVisible(
+        folderHeaderByName(page, FIXTURE_NAMES.destination),
+        'Restarted destination folder visible'
+      )
+      await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restarted child visible')
+      await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.leaf), 'Restarted leaf visible')
+      await waitVisible(botOneRow(page), 'Restarted moved bot visible')
+      await waitVisible(botTwoRow(page), 'Restarted destination bot visible')
+      const restartedRaw = await page.evaluate(
+        (key) => window.localStorage.getItem(key),
+        identity.CANONICAL_FOLDER_KEY
+      )
+      assert.equal(restartedRaw, savedRaw, 'Canonical localStorage survives restart unchanged')
+      await folderHeaderByName(page, FIXTURE_NAMES.destination).click()
+      await waitHidden(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restart fold hides child')
+      await waitHidden(botOneRow(page), 'Restart fold hides moved bot')
+      await folderHeaderByName(page, FIXTURE_NAMES.destination).click()
+      await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restart expand restores child')
+      await waitVisible(botOneRow(page), 'Restart expand restores bot')
 
-    await page.evaluate(
-      (key) => window.localStorage.removeItem(key),
-      identity.CANONICAL_FOLDER_KEY
-    )
-    assert.equal(
-      await page.evaluate((key) => window.localStorage.getItem(key), identity.CANONICAL_FOLDER_KEY),
-      null,
-      'canonical localStorage cleared for non-resurrection check'
-    )
-    await pause(1000)
+      await page.evaluate(
+        (key) => window.localStorage.removeItem(key),
+        identity.CANONICAL_FOLDER_KEY
+      )
+      assert.equal(
+        await page.evaluate((key) => window.localStorage.getItem(key), identity.CANONICAL_FOLDER_KEY),
+        null,
+        'canonical localStorage cleared for non-resurrection check'
+      )
+      await pause(1000)
+    } catch (error) {
+      let snapshot = null
+      let mirror = null
+      try {
+        snapshot = await describeRendererFolderState(page)
+      } catch (snapshotError) {
+        snapshot = {
+          error: snapshotError instanceof Error ? snapshotError.message : String(snapshotError)
+        }
+      }
+      try {
+        mirror = await page.evaluate(() => window.api.ui.get())
+      } catch (mirrorError) {
+        mirror = {
+          error: mirrorError instanceof Error ? mirrorError.message : String(mirrorError)
+        }
+      }
+      throw new Error(
+        [
+          error.message,
+          '--- restart diagnostics ---',
+          `Expected canonical layout before shutdown: ${savedRaw}`,
+          `Canonical persisted before shutdown: ${JSON.stringify(persistedReport)}`,
+          `First instance stop report: ${JSON.stringify(app.getStopReport())}`,
+          `Restarted renderer state: ${JSON.stringify(snapshot)}`,
+          `Restarted main UI mirror folders: ${JSON.stringify(mirror?.botSidebarFolders ?? null)}`,
+          `Restarted renderer messages: ${JSON.stringify(restarted.getRendererMessages())}`,
+          `Restarted electron stderr tail: ${restarted.getDiagnostic().slice(-3000)}`
+        ].join('\n'),
+        { cause: error }
+      )
+    }
   } finally {
-    await restarted.stop()
+    await restarted.stop({ graceful: true })
   }
 
   const cleared = await launchPreview({ installDir, root })
@@ -1557,7 +1783,7 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
       'Cleared canonical folders do not reappear in renderer DOM'
     )
   } finally {
-    await cleared.stop()
+    await cleared.stop({ graceful: true })
   }
   return { savedRaw, savedLayout }
 }
