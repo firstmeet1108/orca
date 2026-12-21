@@ -1645,11 +1645,13 @@ async function runRunnerVerification(options) {
     )
     const versionInfo = await getFileVersionInfo(join(installDir, identity.EXECUTABLE_FILE))
     const productVersion = String(versionInfo.ProductVersion || '')
+    // Windows numeric PE version resources cannot carry a prerelease suffix.
+    const normalizedProductVersion = `${identity.BASELINE_VERSION}.0`
     assert.ok(
       productVersion.includes(identity.VERSION) ||
-        productVersion === `${identity.BASELINE_VERSION}.1` ||
-        productVersion.startsWith(`${identity.BASELINE_VERSION}.1 `),
-      `Installed exe ProductVersion ${productVersion} does not identify ${identity.VERSION}`
+        productVersion === normalizedProductVersion ||
+        productVersion.startsWith(`${normalizedProductVersion} `),
+      `Installed exe ProductVersion ${productVersion} does not identify ${identity.VERSION} (expected ${normalizedProductVersion})`
     )
     assert.equal(versionInfo.ProductName, identity.PRODUCT_NAME)
     const uninstallers = readdirSync(installDir)
