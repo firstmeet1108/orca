@@ -76,7 +76,13 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
   if (config.productName !== identity.PRODUCT_NAME) {
     errors.push(`builder productName mismatch: ${config.productName}`)
   }
-  for (const key of ['publish', 'protocols', 'releaseInfo', 'mac', 'linux', 'dmg', 'deb', 'rpm', 'appImage', 'snap']) {
+  if (config.publish !== null) {
+    errors.push('builder config must explicitly set publish: null to suppress app-update.yml')
+  }
+  if (config.win && Object.prototype.hasOwnProperty.call(config.win, 'publish')) {
+    errors.push('builder config must not override win.publish')
+  }
+  for (const key of ['protocols', 'releaseInfo', 'mac', 'linux', 'dmg', 'deb', 'rpm', 'appImage', 'snap']) {
     if (Object.prototype.hasOwnProperty.call(config, key)) {
       errors.push(`builder config must not declare ${key}`)
     }

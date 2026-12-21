@@ -234,6 +234,7 @@ async function afterPack(context) {
 module.exports = {
   appId: identity.APP_ID,
   productName: identity.PRODUCT_NAME,
+  publish: null,
   copyright: 'Copyright (C) Stably AI. All rights reserved.',
   disableAsarIntegrity: true,
   forceCodeSigning: false,
