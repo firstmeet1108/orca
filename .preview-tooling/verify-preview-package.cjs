@@ -1492,6 +1492,21 @@ function findPreviewUninstallEntries() {
   return entries
 }
 
+function findPreviewInstallEntries() {
+  const guid = hooks.computeNsisGuid(identity.APP_ID)
+  const entries = []
+  for (const hive of ['HKCU', 'HKLM']) {
+    const key = `${hive}\\Software\\${guid}`
+    for (const view of ['64', '32']) {
+      const values = regQueryView(key, view)
+      if (values) {
+        entries.push({ hive, view, key, values })
+      }
+    }
+  }
+  return entries
+}
+
 function assertPreviewRegistry(installDir, uninstallerPath) {
   const expectedGuid = '4525c007-8bab-51f2-a85f-a2872bf0039a'
   const actualGuid = hooks.computeNsisGuid(identity.APP_ID)
@@ -1508,14 +1523,32 @@ function assertPreviewRegistry(installDir, uninstallerPath) {
   for (const entry of userEntries) {
     assert.equal(getRegistryValue(entry.values, 'DisplayName'), identity.PRODUCT_NAME)
     assert.equal(getRegistryValue(entry.values, 'DisplayVersion'), identity.VERSION)
-    assert.equal(
-      normalizeWindowsPath(getRegistryValue(entry.values, 'InstallLocation') || ''),
-      normalizeWindowsPath(installDir)
-    )
     const uninstallString = getRegistryValue(entry.values, 'UninstallString') || ''
     assert.ok(
       uninstallString.toLowerCase().includes(uninstallerPath.toLowerCase()),
       `UninstallString points to installed uninstaller: ${uninstallString}`
+    )
+  }
+  const installEntries = findPreviewInstallEntries()
+  assert.ok(
+    installEntries.length > 0,
+    'Preview installation registry entry exists after silent install'
+  )
+  const userInstallEntries = installEntries.filter((entry) => entry.hive === 'HKCU')
+  assert.ok(
+    userInstallEntries.length > 0,
+    'Preview assisted install records InstallLocation under HKCU by default'
+  )
+  assert.equal(
+    installEntries.filter((entry) => entry.hive === 'HKLM').length,
+    0,
+    'Preview current-user install must not record InstallLocation under HKLM'
+  )
+  for (const entry of userInstallEntries) {
+    assert.equal(
+      normalizeWindowsPath(getRegistryValue(entry.values, 'InstallLocation') || ''),
+      normalizeWindowsPath(installDir),
+      `Preview InstallLocation must match isolated directory (${entry.key} ${entry.view}-bit)`
     )
   }
 }
@@ -1609,6 +1642,11 @@ async function runRunnerVerification(options) {
       findPreviewUninstallEntries().length,
       0,
       'Preview must not be installed before verification'
+    )
+    assert.equal(
+      findPreviewInstallEntries().length,
+      0,
+      'Preview installation registry entry must not exist before verification'
     )
     assert.equal(
       protectedBefore.paths.profiles[join(process.env.APPDATA, identity.PREVIEW_PROFILE_DIRECTORY)]
@@ -1716,8 +1754,10 @@ async function runRunnerVerification(options) {
       90000
     )
     await waitForCondition(
-      () => findPreviewUninstallEntries().length === 0,
-      'preview uninstall registry cleanup',
+      () =>
+        findPreviewUninstallEntries().length === 0 &&
+        findPreviewInstallEntries().length === 0,
+      'preview install and uninstall registry cleanup',
       30000
     )
     await waitForCondition(
