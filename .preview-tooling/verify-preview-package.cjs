@@ -34,6 +34,16 @@ const FIXTURE_NAMES = Object.freeze({
   botOne: 'QA Local Bot',
   botTwo: 'QA Second Bot'
 })
+const FIXTURE_SEEN_FEATURE_TIPS = Object.freeze([
+  'chat-ui-here',
+  'bots-teammate',
+  'agent-session-search',
+  'orca-cli',
+  'cmd-j-palette',
+  'voice-dictation',
+  'chat-ui-here-rollout-v1',
+  'chat-ui-here-v2'
+])
 const PROTECTED_UPDATE_PATTERN =
   /^(?:app-update\.ya?ml|latest(?:[-_.][A-Za-z0-9_.-]+)?\.(?:ya?ml|json)|preview-update[^/\\]*\.json)$/i
 
@@ -855,8 +865,20 @@ function createSyntheticStable(root) {
         updatedAt: 1
       }
     ],
+    onboarding: {
+      flowVersion: 4,
+      closedAt: now - 72 * 60 * 60 * 1000,
+      outcome: 'completed',
+      lastCompletedStep: 5
+    },
     ui: {
       botSidebarView: { sortBy: 'manual' },
+      onboardingSettled: true,
+      launchesSinceOnboardingClosed: 2,
+      featureTipsSeenIds: [...FIXTURE_SEEN_FEATURE_TIPS],
+      contextualToursAutoEligible: false,
+      appRailIntroSeen: true,
+      starNagCompleted: true,
       botSidebarFolders: {
         loose: [],
         folders: [
@@ -1336,6 +1358,44 @@ async function describeRendererFolderState(page) {
   })
 }
 
+async function describeRendererDialogs(page) {
+  return page.evaluate(() => {
+    const describe = (node) => ({
+      tag: node.tagName.toLowerCase(),
+      slot: node.getAttribute('data-slot'),
+      role: node.getAttribute('role'),
+      label: node.getAttribute('aria-label') || node.getAttribute('aria-labelledby'),
+      state: node.getAttribute('data-state'),
+      text: (node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 800)
+    })
+    const isVisible = (node) => {
+      const style = getComputedStyle(node)
+      const rect = node.getBoundingClientRect()
+      return (
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        rect.width > 0 &&
+        rect.height > 0
+      )
+    }
+    const overlays = [...document.querySelectorAll('[data-slot="dialog-overlay"]')]
+    const dialogs = [
+      ...document.querySelectorAll(
+        '[role="dialog"], [role="alertdialog"], [data-slot="dialog-content"]'
+      )
+    ]
+    return {
+      overlays: overlays.map(describe),
+      dialogs: dialogs.map(describe),
+      blocking: [...overlays, ...dialogs].filter(isVisible).map(describe),
+      bodyMarkers: {
+        modalOverlayOpen: document.body.hasAttribute('data-modal-overlay-open'),
+        onboardingOverlayOpen: document.body.hasAttribute('data-onboarding-overlay-open')
+      }
+    }
+  })
+}
+
 async function waitForCanonical(page, description, predicate) {
   const deadline = Date.now() + 20000
   let last = null
@@ -1701,6 +1761,13 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
       await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.leaf), 'Restarted leaf visible')
       await waitVisible(botOneRow(page), 'Restarted moved bot visible')
       await waitVisible(botTwoRow(page), 'Restarted destination bot visible')
+      await pause(1200)
+      const startupDialogs = await describeRendererDialogs(page)
+      if (startupDialogs.blocking.length > 0) {
+        throw new Error(
+          `Unexpected startup dialog after restart: ${JSON.stringify(startupDialogs)}`
+        )
+      }
       const restartedRaw = await page.evaluate(
         (key) => window.localStorage.getItem(key),
         identity.CANONICAL_FOLDER_KEY
@@ -1726,6 +1793,8 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
     } catch (error) {
       let snapshot = null
       let mirror = null
+      let dialogs = null
+      let startupEducation = null
       try {
         snapshot = await describeRendererFolderState(page)
       } catch (snapshotError) {
@@ -1740,6 +1809,43 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
           error: mirrorError instanceof Error ? mirrorError.message : String(mirrorError)
         }
       }
+      try {
+        dialogs = await describeRendererDialogs(page)
+      } catch (dialogError) {
+        dialogs = {
+          error: dialogError instanceof Error ? dialogError.message : String(dialogError)
+        }
+      }
+      try {
+        startupEducation = await page.evaluate(async () => {
+          const ui = await window.api.ui.get()
+          const onboarding = await window.api.onboarding.get()
+          return {
+            onboarding: {
+              closedAt: onboarding?.closedAt ?? null,
+              outcome: onboarding?.outcome ?? null
+            },
+            ui: {
+              onboardingSettled: ui?.onboardingSettled ?? null,
+              featureTipsSeenIds: ui?.featureTipsSeenIds ?? null,
+              contextualToursAutoEligible: ui?.contextualToursAutoEligible ?? null
+            }
+          }
+        })
+      } catch (educationError) {
+        startupEducation = {
+          error: educationError instanceof Error ? educationError.message : String(educationError)
+        }
+      }
+      let crashReports = 'missing'
+      try {
+        const crashReportsPath = join(profileRoot, 'crash-reports.json')
+        if (existsSync(crashReportsPath)) {
+          crashReports = readFileSync(crashReportsPath, 'utf8').slice(0, 2000)
+        }
+      } catch (crashReportsError) {
+        crashReports = `error: ${crashReportsError instanceof Error ? crashReportsError.message : String(crashReportsError)}`
+      }
       throw new Error(
         [
           error.message,
@@ -1748,6 +1854,9 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
           `Canonical persisted before shutdown: ${JSON.stringify(persistedReport)}`,
           `First instance stop report: ${JSON.stringify(app.getStopReport())}`,
           `Restarted renderer state: ${JSON.stringify(snapshot)}`,
+          `Restarted renderer dialogs: ${JSON.stringify(dialogs)}`,
+          `Restarted startup education state: ${JSON.stringify(startupEducation)}`,
+          `Restarted crash report store: ${crashReports}`,
           `Restarted main UI mirror folders: ${JSON.stringify(mirror?.botSidebarFolders ?? null)}`,
           `Restarted renderer messages: ${JSON.stringify(restarted.getRendererMessages())}`,
           `Restarted electron stderr tail: ${restarted.getDiagnostic().slice(-3000)}`
