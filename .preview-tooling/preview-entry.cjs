@@ -1,37 +1,91 @@
 'use strict'
 
-const { existsSync, mkdirSync } = require('node:fs')
-const { basename, join } = require('node:path')
+const { appendFileSync, existsSync, mkdirSync } = require('node:fs')
+const { basename, dirname, isAbsolute, join } = require('node:path')
 const { app, ipcMain, session } = require('electron')
 const identity = require('./preview-identity.cjs')
 const guard = require('./preview-runtime-guard.cjs')
 const { getSeedState, consumeSeed } = require('./preview-folder-seed.cjs')
 const { importStableBots } = require('./preview-import.cjs')
 
+const diagnosticRoot =
+  process.env.ORCA_PREVIEW_DIAGNOSTICS === '1' &&
+  typeof process.env.ORCA_PREVIEW_TEST_APP_DATA === 'string' &&
+  isAbsolute(process.env.ORCA_PREVIEW_TEST_APP_DATA)
+    ? process.env.ORCA_PREVIEW_TEST_APP_DATA
+    : null
+const diagnosticFile = diagnosticRoot
+  ? join(diagnosticRoot, 'preview-startup-diagnostic.log')
+  : null
+
+function describeError(error) {
+  return error instanceof Error ? error.stack || error.message : String(error)
+}
+
+function writeDiagnostic(stage, details = {}) {
+  if (!diagnosticFile) {
+    return
+  }
+  try {
+    appendFileSync(
+      diagnosticFile,
+      `${JSON.stringify({ at: new Date().toISOString(), pid: process.pid, stage, ...details })}\n`,
+      'utf8'
+    )
+  } catch {
+    // Diagnostics must never alter preview startup.
+  }
+}
+
+process.once('exit', (code) => writeDiagnostic('process-exit', { code }))
+process.on('uncaughtExceptionMonitor', (error, origin) => {
+  writeDiagnostic('uncaught-exception', { origin, error: describeError(error) })
+})
+writeDiagnostic('entry-start', {
+  argv: process.argv,
+  execPath: process.execPath,
+  electron: process.versions.electron,
+  node: process.versions.node
+})
+
 const originalAppData = app.getPath('appData')
 const originalHome = app.getPath('home')
 const paths = guard.resolvePreviewPaths({ appData: originalAppData, home: originalHome })
 guard.assertSafePreviewProfile(paths)
+writeDiagnostic('paths-resolved', {
+  originalAppData,
+  originalHome,
+  testMode: paths.testMode,
+  profileRoot: paths.profileRoot,
+  sourceRoot: paths.sourceRoot,
+  sourceHome: paths.sourceHome
+})
 
 app.setName(identity.PRODUCT_NAME)
 
-try {
-  if (!existsSync(paths.profileRoot)) {
+const profileExistsBeforeImport = existsSync(paths.profileRoot)
+writeDiagnostic('import-check', { profileExists: profileExistsBeforeImport })
+if (!profileExistsBeforeImport) {
+  writeDiagnostic('import-start')
+  try {
     const result = importStableBots({
       sourceRoot: paths.sourceRoot,
       targetRoot: paths.profileRoot,
       sourceHome: paths.sourceHome,
       home: paths.internalHome
     })
+    writeDiagnostic('import-done', { result })
     console.info('[nested-folders-preview] first-run import:', JSON.stringify(result))
+  } catch (error) {
+    writeDiagnostic('import-error', { error: describeError(error) })
+    console.warn(
+      '[nested-folders-preview] first-run import skipped:',
+      error instanceof Error ? error.message : String(error)
+    )
   }
-} catch (error) {
-  console.warn(
-    '[nested-folders-preview] first-run import skipped:',
-    error instanceof Error ? error.message : String(error)
-  )
 }
 
+writeDiagnostic('directories-start')
 for (const directory of [
   paths.profileRoot,
   paths.userData,
@@ -49,8 +103,9 @@ for (const directory of [
 ]) {
   mkdirSync(directory, { recursive: true })
 }
+writeDiagnostic('directories-done')
 
-app.setPath('appData', paths.profileRoot)
+app.setPath('appData', paths.envAppData)
 app.setPath('userData', paths.userData)
 app.setPath('sessionData', paths.sessionData)
 app.setPath('home', paths.internalHome)
@@ -60,6 +115,14 @@ if (paths.platform === 'win32') {
 }
 app.setAsDefaultProtocolClient = () => false
 app.setAppUserModelId(identity.APP_ID)
+writeDiagnostic('paths-configured', {
+  appData: app.getPath('appData'),
+  userData: app.getPath('userData'),
+  sessionData: app.getPath('sessionData'),
+  home: app.getPath('home'),
+  temp: app.getPath('temp'),
+  userDataDirSwitch: app.commandLine.hasSwitch('user-data-dir')
+})
 
 const sanitizedEnv = guard.sanitizePreviewEnv(process.env, paths)
 for (const key of Object.keys(process.env)) {
@@ -72,6 +135,14 @@ for (const [key, value] of Object.entries(sanitizedEnv)) {
     process.env[key] = value
   }
 }
+if (diagnosticRoot) {
+  process.env.ORCA_STARTUP_DIAGNOSTICS = '1'
+}
+writeDiagnostic('env-configured', {
+  preview: process.env[identity.PREVIEW_ENV],
+  background: process.env.ORCA_BACKGROUND_LAUNCH,
+  startupDiagnostics: process.env.ORCA_STARTUP_DIAGNOSTICS || null
+})
 
 function isAllowedSeedFrame(event) {
   try {
@@ -113,9 +184,16 @@ ipcMain.on('orca-preview-folder-seed:consume', (event, payload) => {
     }
   }
 })
+writeDiagnostic('ipc-registered')
 
 app.whenReady().then(
   () => {
+    writeDiagnostic('app-ready', {
+      packaged: app.isPackaged,
+      version: app.getVersion(),
+      name: app.getName(),
+      exe: basename(process.execPath)
+    })
     try {
       const preloadFile = join(
         process.resourcesPath,
@@ -135,7 +213,9 @@ app.whenReady().then(
           ses.setPreloads([...existing, preloadFile])
         }
       }
+      writeDiagnostic('preload-registered', { preloadFile })
     } catch (error) {
+      writeDiagnostic('preload-error', { error: describeError(error) })
       console.warn(
         '[nested-folders-preview] preload registration failed:',
         error instanceof Error ? error.message : String(error)
@@ -149,13 +229,27 @@ app.whenReady().then(
       console.error(
         `[nested-folders-preview] identity mismatch: version=${app.getVersion()} exe=${basename(process.execPath)}`
       )
+      writeDiagnostic('identity-mismatch', {
+        actualVersion: app.getVersion(),
+        expectedVersion: identity.VERSION,
+        actualExe: basename(process.execPath),
+        expectedExe: identity.EXECUTABLE_FILE
+      })
       app.exit(1)
     }
   },
   (error) => {
+    writeDiagnostic('readiness-error', { error: describeError(error) })
     console.error('[nested-folders-preview] readiness failed:', error)
     app.exit(1)
   }
 )
 
-require('./index.js')
+writeDiagnostic('main-require-start')
+try {
+  require('./index.js')
+  writeDiagnostic('main-require-done')
+} catch (error) {
+  writeDiagnostic('main-require-error', { error: describeError(error) })
+  throw error
+}

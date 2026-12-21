@@ -125,12 +125,18 @@ function assertSafePreviewProfile(paths, extraProtected = []) {
 function sanitizePreviewEnv(env, paths) {
   const next = { ...env }
   for (const name of Object.keys(next)) {
-    if (name.startsWith('ORCA_') && !['ORCA_BACKGROUND_LAUNCH'].includes(name)) {
+    if (
+      name.startsWith('ORCA_') &&
+      !['ORCA_BACKGROUND_LAUNCH', 'ORCA_PREVIEW_DIAGNOSTICS'].includes(name)
+    ) {
       delete next[name]
     }
   }
   if (env.ORCA_BACKGROUND_LAUNCH === '1') {
     next.ORCA_BACKGROUND_LAUNCH = '1'
+  }
+  if (env.ORCA_PREVIEW_DIAGNOSTICS === '1') {
+    next.ORCA_PREVIEW_DIAGNOSTICS = '1'
   }
   if (paths.testMode) {
     next[identity.TEST_APP_DATA_ENV] = env[identity.TEST_APP_DATA_ENV]

@@ -126,6 +126,45 @@ function readAsarFileList(asarPath) {
   }
 }
 
+function readAsarFile(asarPath, entryPath) {
+  const fd = openSync(asarPath, 'r')
+  try {
+    const lead = Buffer.alloc(16)
+    if (readSync(fd, lead, 0, 16, 0) !== 16) {
+      throw new Error(`ASAR header is truncated: ${asarPath}`)
+    }
+    const jsonLength = lead.readUInt32LE(12)
+    if (jsonLength <= 0 || jsonLength > 128 * 1024 * 1024) {
+      throw new Error(`ASAR header length is invalid: ${jsonLength}`)
+    }
+    const headerBuffer = Buffer.alloc(jsonLength)
+    if (readSync(fd, headerBuffer, 0, jsonLength, 16) !== jsonLength) {
+      throw new Error(`ASAR header is incomplete: ${asarPath}`)
+    }
+    let node = JSON.parse(headerBuffer.toString('utf8'))
+    for (const segment of entryPath.split('/')) {
+      node = node?.files?.[segment]
+    }
+    if (
+      !node ||
+      typeof node.offset !== 'string' ||
+      !Number.isInteger(node.size) ||
+      node.size < 0 ||
+      node.unpacked === true
+    ) {
+      throw new Error(`ASAR entry is missing or not packed: ${entryPath}`)
+    }
+    const baseOffset = 8 + lead.readUInt32LE(4)
+    const content = Buffer.alloc(node.size)
+    if (readSync(fd, content, 0, node.size, baseOffset + Number(node.offset)) !== node.size) {
+      throw new Error(`ASAR entry is truncated: ${entryPath}`)
+    }
+    return content
+  } finally {
+    closeSync(fd)
+  }
+}
+
 function assertPreviewResources(resourcesDir, { version = identity.VERSION, appOutDir } = {}) {
   assertNoUpdateArtifacts(resourcesDir)
   const executableDir = appOutDir || join(resourcesDir, '..')
@@ -162,6 +201,26 @@ function assertPreviewResources(resourcesDir, { version = identity.VERSION, appO
       throw new Error(`Packaged app.asar is missing staged preview module: ${marker}`)
     }
   }
+  const asarPackage = JSON.parse(
+    readAsarFile(join(resourcesDir, 'app.asar'), 'package.json').toString('utf8')
+  )
+  if (
+    asarPackage.name !== identity.PACKAGE_NAME ||
+    asarPackage.productName !== identity.PRODUCT_NAME ||
+    asarPackage.version !== version ||
+    asarPackage.main !== './out/main/preview-entry.cjs' ||
+    asarPackage.orcaPreview?.updatesDisabled !== true
+  ) {
+    throw new Error(
+      `Packaged app.asar package metadata mismatch: ${JSON.stringify({
+        name: asarPackage.name,
+        productName: asarPackage.productName,
+        version: asarPackage.version,
+        main: asarPackage.main,
+        updatesDisabled: asarPackage.orcaPreview?.updatesDisabled
+      })}`
+    )
+  }
   return {
     executable: identity.EXECUTABLE_FILE,
     werHelper: `${identity.EXECUTABLE_NAME}_wer.dll`,
@@ -179,5 +238,6 @@ module.exports = {
   assertNoUpdateArtifacts,
   stampUnpackedPackageVersion,
   readAsarFileList,
+  readAsarFile,
   assertPreviewResources
 }

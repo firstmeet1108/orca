@@ -629,6 +629,71 @@ function snapshotTree(root) {
   return { path: root, exists: true, entries }
 }
 
+function readDiagnosticTail(filePath, maxChars = 60000) {
+  try {
+    const text = readFileSync(filePath, 'utf8')
+    if (!text) {
+      return `(empty: ${filePath})`
+    }
+    if (text.length <= maxChars) {
+      return text
+    }
+    return `(truncated ${text.length - maxChars} chars from ${filePath})\n${text.slice(-maxChars)}`
+  } catch (error) {
+    return `(unavailable: ${filePath}: ${error instanceof Error ? error.message : String(error)})`
+  }
+}
+
+function summarizeDirectory(root, maxDepth = 2, maxEntries = 150) {
+  const stats = tryLstat(root)
+  if (!stats) {
+    return `(missing: ${root})`
+  }
+  const lines = []
+  let truncated = false
+  const visit = (current, rel, depth) => {
+    if (lines.length >= maxEntries) {
+      truncated = true
+      return
+    }
+    const currentStats = tryLstat(current)
+    if (!currentStats) {
+      return
+    }
+    if (currentStats.isSymbolicLink()) {
+      lines.push(`${rel || '.'} [symlink]`)
+      return
+    }
+    if (currentStats.isDirectory()) {
+      lines.push(`${rel || '.'}/`)
+      if (depth >= maxDepth) {
+        return
+      }
+      let names = []
+      try {
+        names = readdirSync(current).sort()
+      } catch (error) {
+        lines.push(`${rel || '.'} [unreadable: ${error.message}]`)
+        return
+      }
+      for (const name of names) {
+        visit(join(current, name), rel ? `${rel}/${name}` : name, depth + 1)
+        if (lines.length >= maxEntries) {
+          truncated = true
+          return
+        }
+      }
+      return
+    }
+    lines.push(`${rel || '.'}${currentStats.isFile() ? ` (${currentStats.size} bytes)` : ''}`)
+  }
+  visit(root, '', 0)
+  if (truncated) {
+    lines.push(`...(truncated at ${maxEntries} entries)`)
+  }
+  return lines.join('\n')
+}
+
 function canonicalJson(value) {
   return JSON.stringify(sortObject(value))
 }
@@ -886,6 +951,7 @@ async function launchPreview({ installDir, root }) {
     ...inherited,
     ORCA_BACKGROUND_LAUNCH: '1',
     ORCA_PREVIEW_TEST_APP_DATA: root,
+    ORCA_PREVIEW_DIAGNOSTICS: '1',
     APPDATA: join(isolatedEnvRoot, 'Roaming'),
     LOCALAPPDATA: join(isolatedEnvRoot, 'Local'),
     USERPROFILE: join(isolatedEnvRoot, 'home'),
@@ -906,12 +972,13 @@ async function launchPreview({ installDir, root }) {
   })
   let spawnError
   let diagnostic = ''
+  let lastCdpProbe = 'not polled yet'
   child.on('error', (error) => {
     spawnError = error
   })
   for (const stream of [child.stdout, child.stderr]) {
     stream.on('data', (chunk) => {
-      diagnostic = (diagnostic + chunk.toString('utf8')).slice(-20000)
+      diagnostic = (diagnostic + chunk.toString('utf8')).slice(-120000)
     })
   }
   const playwright = loadPlaywright()
@@ -920,11 +987,19 @@ async function launchPreview({ installDir, root }) {
     const deadline = Date.now() + 90000
     let ready = false
     while (Date.now() < deadline && child.exitCode === null && !spawnError) {
-      const pages = await fetch(`${endpoint}/json/list`, {
-        signal: AbortSignal.timeout(1500)
-      })
-        .then((response) => response.json())
-        .catch(() => [])
+      let pages = []
+      try {
+        const response = await fetch(`${endpoint}/json/list`, {
+          signal: AbortSignal.timeout(1500)
+        })
+        const body = await response.text()
+        lastCdpProbe = `HTTP ${response.status}: ${body.slice(0, 1500)}`
+        if (response.ok) {
+          pages = JSON.parse(body)
+        }
+      } catch (error) {
+        lastCdpProbe = `request failed: ${error instanceof Error ? error.message : String(error)}`
+      }
       if (pages.some((page) => page.type === 'page' && /index\.html/.test(page.url))) {
         ready = true
         break
@@ -932,9 +1007,28 @@ async function launchPreview({ installDir, root }) {
       await pause(250)
     }
     if (!ready) {
-      throw new Error(
-        `Preview renderer did not expose CDP (exit=${String(child.exitCode)}, spawn=${spawnError ? spawnError.message : 'none'})\n${diagnostic}`
-      )
+      let processSnapshot = '(unavailable)'
+      try {
+        processSnapshot = JSON.stringify(await listPreviewProcesses(installDir), null, 2)
+      } catch (error) {
+        processSnapshot = `(process query failed: ${error instanceof Error ? error.message : String(error)})`
+      }
+      const profileRoot = join(root, identity.PREVIEW_PROFILE_DIRECTORY)
+      const failure = [
+        `Preview renderer did not expose CDP (exit=${String(child.exitCode)}, signal=${String(child.signalCode)}, pid=${String(child.pid)}, spawn=${spawnError ? spawnError.message : 'none'})`,
+        `Last CDP probe: ${lastCdpProbe}`,
+        '--- wrapper startup diagnostics ---',
+        readDiagnosticTail(join(root, 'preview-startup-diagnostic.log'), 40000),
+        '--- isolated root entries ---',
+        summarizeDirectory(root, 1, 100),
+        '--- preview profile entries ---',
+        summarizeDirectory(profileRoot, 3, 160),
+        '--- matching preview processes ---',
+        processSnapshot,
+        '--- stdout/stderr tail ---',
+        diagnostic
+      ].join('\n')
+      throw new Error(failure)
     }
     browser = await playwright.chromium.connectOverCDP(endpoint, { timeout: 15000 })
     let page = null
@@ -994,7 +1088,8 @@ async function launchPreview({ installDir, root }) {
     }
     child.stdout.destroy()
     child.stderr.destroy()
-    throw new Error(`${error.message}\n${diagnostic}`, { cause: error })
+    const extra = diagnostic && !error.message.includes(diagnostic) ? `\n${diagnostic}` : ''
+    throw new Error(`${error.message}${extra}`, { cause: error })
   }
 }
 
