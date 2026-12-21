@@ -1534,15 +1534,24 @@ async function verifyImportedProfile({ profileRoot, source, sourceSnapshotBefore
   try {
     importer.validateSqliteSchema(db)
     const documents = importer.readProfileStateDocuments(db, 'local-default')
-    const allowedDomains = new Set([
-      'bots',
-      'folderWorkspaces',
-      'projectGroups',
-      'ui',
-      'botOrder'
-    ])
-    for (const domain of documents.keys()) {
-      assert.ok(allowedDomains.has(domain), `Unexpected imported domain: ${domain}`)
+    // The importer checks its staged database is limited to these domains before renaming it
+    // into place. After the real app boots, official persistence also writes its complete
+    // default state (PersistedState), including top-level runtime metadata such as schemaVersion.
+    for (const domain of ['bots', 'folderWorkspaces', 'projectGroups', 'ui', 'botOrder']) {
+      assert.ok(documents.has(domain), `Imported domain missing after preview run: ${domain}`)
+    }
+    if (documents.has('schemaVersion')) {
+      assert.equal(documents.get('schemaVersion'), 1, 'official persisted schemaVersion metadata')
+    }
+    for (const [domain, value] of documents) {
+      const serialized = JSON.stringify(value)
+      for (const marker of sentinels) {
+        assert.equal(
+          serialized.includes(marker),
+          false,
+          `Stable-only sentinel ${marker} leaked into profile-state domain ${domain}`
+        )
+      }
     }
     const bots = documents.get('bots')
     assert.ok(Array.isArray(bots) && bots.length === 2, 'two imported bots')

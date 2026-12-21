@@ -994,6 +994,18 @@ function verifyTargetDatabase(dbPath) {
   try {
     validateSqliteSchema(db)
     const docs = readProfileStateDocuments(db, 'local-default')
+    const allowedDomains = new Set([
+      'bots',
+      'folderWorkspaces',
+      'projectGroups',
+      'ui',
+      'botOrder'
+    ])
+    for (const domain of docs.keys()) {
+      if (!allowedDomains.has(domain)) {
+        throw new Error(`Staged profile-state database has unexpected domain: ${domain}`)
+      }
+    }
     if (!Array.isArray(docs.get('bots')) || !isObject(docs.get('ui'))) {
       throw new Error('Staged profile-state database failed whitelist verification')
     }
