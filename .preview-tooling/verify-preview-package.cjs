@@ -1534,10 +1534,12 @@ async function verifyImportedProfile({ profileRoot, source, sourceSnapshotBefore
   try {
     importer.validateSqliteSchema(db)
     const documents = importer.readProfileStateDocuments(db, 'local-default')
-    // The importer checks its staged database is limited to these domains before renaming it
-    // into place. After the real app boots, official persistence also writes its complete
-    // default state (PersistedState), including top-level runtime metadata such as schemaVersion.
-    for (const domain of ['bots', 'folderWorkspaces', 'projectGroups', 'ui', 'botOrder']) {
+    // The importer checks its staged database is limited to bots, folderWorkspaces,
+    // projectGroups, ui and botOrder before renaming it into place. After the real app boots,
+    // official persistence saves its normalized complete state: it adds top-level metadata
+    // such as schemaVersion and folds optional botOrder into bots when all agents are readable
+    // by older builds.
+    for (const domain of ['bots', 'folderWorkspaces', 'projectGroups', 'ui']) {
       assert.ok(documents.has(domain), `Imported domain missing after preview run: ${domain}`)
     }
     if (documents.has('schemaVersion')) {
