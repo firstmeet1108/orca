@@ -158,7 +158,7 @@ function FolderAttention({
         <Button
           variant="ghost-muted-inset"
           size="icon-xs"
-          className="shrink-0 text-status-warning-text"
+          className="shrink-0"
           aria-label={label}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -166,7 +166,7 @@ function FolderAttention({
             onReview(waiting())
           }}
         >
-          <CircleAlert />
+          <CircleAlert className="text-status-warning-text" />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

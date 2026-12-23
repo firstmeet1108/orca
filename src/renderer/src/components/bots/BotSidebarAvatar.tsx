@@ -38,12 +38,11 @@ export function BotSidebarAvatar({ bot, shortcut = false }: { bot: Bot; shortcut
   return (
     <span
       aria-hidden
-      className={cn(
-        'flex shrink-0 items-center justify-center rounded-full',
-        isDarkBotAvatarColor(color) ? 'text-white' : 'text-neutral-900',
-        size
-      )}
-      style={{ backgroundColor: color }}
+      className={cn('flex shrink-0 items-center justify-center rounded-full', size)}
+      style={{
+        backgroundColor: color,
+        color: isDarkBotAvatarColor(color) ? 'var(--color-white)' : 'var(--color-black)'
+      }}
     >
       <Robot className={shortcut ? 'size-3.5' : 'size-5'} />
     </span>

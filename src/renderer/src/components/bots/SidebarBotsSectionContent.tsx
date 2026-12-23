@@ -1,4 +1,3 @@
-import { FolderMinus } from 'lucide-react'
 import { BotSidebarFilterHint } from './BotSidebarFilterHint'
 import { useBotSidebarRename } from './use-bot-sidebar-rename'
 import { BotFolderRow } from './BotFolderRow'
@@ -7,7 +6,7 @@ import { hasFolderedDropTarget, savedFolderFilter } from './bot-folder-membershi
 import { useBotSidebarList } from './use-bot-sidebar-list'
 import { useReviewFolder } from './use-review-folder'
 import { useBotSidebarKeyboardCycle } from './use-bot-sidebar-keyboard-cycle'
-import { BotSidebarTreeRow, botSidebarTreeBranches } from './BotSidebarTreeRow'
+import { BotSidebarTreeDropTarget, useBotSidebarTree } from './BotSidebarTreeRow'
 import React, { useMemo, useRef, useState } from 'react'
 import { WorktreeSidebarDropIndicator } from '@/components/sidebar/worktree-list/drag/WorktreeSidebarDropIndicator'
 import { selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
@@ -53,8 +52,6 @@ import {
   useBotWindowShortcutTargetsSync
 } from './bot-window-scope'
 import { appStoreActions } from '@/store/actions'
-import { botFolderId, botFolderKey } from '../../../../shared/bots/bot-folder-tree'
-import { botFolderPath } from './bot-sidebar-folders'
 
 const BotEntry = lazyWithPreload(
   () => import('./BotSidebarEntry').then((module) => ({ default: module.BotSidebarEntry })),
@@ -130,7 +127,6 @@ export function SidebarBotsSectionContent({
     foldersEnabled
   )
   const { entries, arranged, grouped, rows, facts, layout } = list
-  const treeBranches = useMemo(() => grouped && botSidebarTreeBranches(grouped), [grouped])
   const canReorder = list.manual && !searchOpen
   const draggable = canReorder || (!searchOpen && layout.folders.length > 0)
   const canDragFolders =
@@ -177,20 +173,10 @@ export function SidebarBotsSectionContent({
     listShown,
     onOpenBot
   )
-  const activeTreeEntryId = grouped
-    ? arranged.find((entry) =>
-        entry.kind === 'bot'
-          ? isActiveHome(entry.bot, entry.home.id)
-          : !keyboardPreview && activeGroupId === entry.group.id
-      )?.id
-    : undefined
-  const activeTreePath = new Set(
-    grouped && activeTreeEntryId
-      ? [
-          activeTreeEntryId,
-          ...botFolderPath(grouped.byKey, activeTreeEntryId).map(({ id }) => botFolderKey(id))
-        ]
-      : []
+  const tree = useBotSidebarTree(grouped, arranged, (entry) =>
+    entry.kind === 'bot'
+      ? isActiveHome(entry.bot, entry.home.id)
+      : !keyboardPreview && activeGroupId === entry.group.id
   )
   // The focus watcher catches a newly opened search. An existing empty field leaves the row visible.
   const busy = Boolean(search.showingResults || newMenuOpen || creation || editingGroup)
@@ -318,18 +304,7 @@ export function SidebarBotsSectionContent({
                       revealId={revealId}
                       previewId={previewId}
                       renderEntry={(entry, index, fallback, previewRef) => {
-                        const branch = treeBranches?.get(entry.id)
-                        const wrap = (child: React.ReactNode) =>
-                          branch ? (
-                            <BotSidebarTreeRow
-                              branch={branch}
-                              active={activeTreePath.has(entry.id)}
-                            >
-                              {child}
-                            </BotSidebarTreeRow>
-                          ) : (
-                            child
-                          )
+                        const wrap = (child: React.ReactNode) => tree.wrap(entry.id, child)
                         const onPointerDown = (event: React.PointerEvent<HTMLElement>) =>
                           drag.onHandlePointerDown(event, entry.id)
                         if (entry.kind === 'folder') {
@@ -339,8 +314,8 @@ export function SidebarBotsSectionContent({
                               permissions={list.permissions}
                               onReview={review}
                               onReveal={search.focusEntry}
-                              activeEntryId={activeTreeEntryId}
-                              activePath={activeTreePath.has(entry.id)}
+                              activeEntryId={tree.activeEntryId}
+                              activePath={tree.activePath.has(entry.id)}
                               filtered={isFolderFiltered(entry.folder.id)}
                               showFilterHint={arranged.length > 0}
                               dragging={draggingId === entry.id}
@@ -410,17 +385,7 @@ export function SidebarBotsSectionContent({
                       bot={bot}
                     />
                   ))}
-                  {showNoFolder && (
-                    <div
-                      data-bot-no-folder=""
-                      className="sticky bottom-0 z-10 flex h-8 shrink-0 items-center justify-center gap-2 rounded-md border border-dashed border-worktree-sidebar-border bg-worktree-sidebar text-sm text-worktree-sidebar-foreground"
-                    >
-                      <FolderMinus className="size-4" />
-                      {botFolderId(draggingId ?? '') === undefined
-                        ? t('bots.folders.none', 'No folder')
-                        : t('bots.folders.toTop', 'Move to top level')}
-                    </div>
-                  )}
+                  {showNoFolder && <BotSidebarTreeDropTarget draggingId={draggingId} />}
                   {!grouped && draggingId !== null && drag.state.dropIndicatorY !== null ? (
                     <WorktreeSidebarDropIndicator y={drag.state.dropIndicatorY} />
                   ) : null}

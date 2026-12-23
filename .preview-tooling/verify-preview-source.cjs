@@ -17,8 +17,12 @@ function parseArgs(argv) {
       if (!value) {
         throw new Error(`Missing value for ${arg}`)
       }
-      if (arg === '--repo') options.repo = value
-      if (arg === '--commit') options.commit = value
+      if (arg === '--repo') {
+        options.repo = value
+      }
+      if (arg === '--commit') {
+        options.commit = value
+      }
       index += 1
     } else {
       throw new Error(`Unknown argument: ${arg}`)
@@ -74,19 +78,27 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
     errors.push(`builder config failed to load without secrets/build output: ${error.message}`)
     return
   } finally {
-    if (previousCommit === undefined) delete process.env.ORCA_BUILD_COMMIT
-    else process.env.ORCA_BUILD_COMMIT = previousCommit
-    if (previousVersion === undefined) delete process.env.ORCA_PREVIEW_VERSION
-    else process.env.ORCA_PREVIEW_VERSION = previousVersion
+    if (previousCommit === undefined) {
+      delete process.env.ORCA_BUILD_COMMIT
+    } else {
+      process.env.ORCA_BUILD_COMMIT = previousCommit
+    }
+    if (previousVersion === undefined) {
+      delete process.env.ORCA_PREVIEW_VERSION
+    } else {
+      process.env.ORCA_PREVIEW_VERSION = previousVersion
+    }
   }
-  if (config.appId !== identity.APP_ID) errors.push(`builder appId mismatch: ${config.appId}`)
+  if (config.appId !== identity.APP_ID) {
+    errors.push(`builder appId mismatch: ${config.appId}`)
+  }
   if (config.productName !== identity.PRODUCT_NAME) {
     errors.push(`builder productName mismatch: ${config.productName}`)
   }
   if (config.publish !== null) {
     errors.push('builder config must explicitly set publish: null to suppress app-update.yml')
   }
-  if (config.win && Object.prototype.hasOwnProperty.call(config.win, 'publish')) {
+  if (config.win && Object.hasOwn(config.win, 'publish')) {
     errors.push('builder config must not override win.publish')
   }
   for (const key of [
@@ -100,7 +112,7 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
     'appImage',
     'snap'
   ]) {
-    if (Object.prototype.hasOwnProperty.call(config, key)) {
+    if (Object.hasOwn(config, key)) {
       errors.push(`builder config must not declare ${key}`)
     }
   }
@@ -114,7 +126,7 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
     errors.push('builder win.target must be exactly ["nsis"]')
   }
   const nsis = config.nsis || {}
-  if (Object.prototype.hasOwnProperty.call(nsis, 'include')) {
+  if (Object.hasOwn(nsis, 'include')) {
     errors.push('builder nsis.include must not inherit official installer hooks')
   }
   const expectedNsis = {
@@ -315,7 +327,9 @@ function verifyWorkflow(errors, repoRoot, commit) {
     errors.push('workflow has no actions/uses lines')
   }
   for (const use of usesLines) {
-    if (use.startsWith('./')) continue
+    if (use.startsWith('./')) {
+      continue
+    }
     if (!/@[0-9a-f]{40}$/.test(use)) {
       errors.push(`workflow action is not pinned to a full commit SHA: ${use}`)
     }

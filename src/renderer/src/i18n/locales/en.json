@@ -34996,7 +34996,6 @@
       "icon": "Change icon",
       "add": "Add bots or group chats",
       "delete": "Delete folder",
-      "keep": "Delete “{{name}}”? Bots and group chats return to the top level. All conversations are kept.",
       "keepAtTop": "Delete “{{name}}”? Its bots, group chats, and subfolders move to the top level. All conversations are kept.",
       "keepInParent": "Delete “{{name}}”? Its bots, group chats, and subfolders move up to “{{parent}}”. All conversations are kept.",
       "newChild": "New subfolder",

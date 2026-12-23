@@ -34894,7 +34894,6 @@
       "icon": "變更圖示",
       "add": "加入 bots 或群組聊天",
       "delete": "刪除資料夾",
-      "keep": "要刪除「{{name}}」嗎？bots 和群組聊天會移回最上層，所有對話都會保留。",
       "destination": "移至",
       "moveInto": "將所選項目移至「{{name}}」。",
       "moveCount": "將所選項目移至新資料夾（{{count}}）。",

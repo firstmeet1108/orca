@@ -99,11 +99,21 @@ function parseArgs(argv) {
         throw new Error(`Missing value for ${arg}`)
       }
       index += 1
-      if (arg === '--mode') options.mode = value
-      if (arg === '--assets') options.assets = value
-      if (arg === '--license') options.license = value
-      if (arg === '--unpacked') options.unpacked = value
-      if (arg === '--commit') options.commit = value
+      if (arg === '--mode') {
+        options.mode = value
+      }
+      if (arg === '--assets') {
+        options.assets = value
+      }
+      if (arg === '--license') {
+        options.license = value
+      }
+      if (arg === '--unpacked') {
+        options.unpacked = value
+      }
+      if (arg === '--commit') {
+        options.commit = value
+      }
     } else {
       throw new Error(`Unknown argument: ${arg}`)
     }
@@ -1225,11 +1235,7 @@ async function revealFromFoldedFolder(page, folderName, botId, keyboard = false)
     `[data-bot-folder-shortcut="${entryKey}"]`
   )
   await waitVisible(shortcut, `Folded folder has a shortcut for ${botId}`)
-  if (keyboard) {
-    await shortcut.press('Enter')
-  } else {
-    await shortcut.click()
-  }
+  await (keyboard ? shortcut.press('Enter') : shortcut.click())
   await page.waitForFunction((key) => {
     const focused = document.activeElement
     return (

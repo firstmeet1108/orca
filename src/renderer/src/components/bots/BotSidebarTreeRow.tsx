@@ -1,6 +1,10 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useMemo, type CSSProperties, type ReactNode } from 'react'
+import { FolderMinus } from 'lucide-react'
 import { cn } from '@/lib/class-names'
-import type { BotFolder, FolderRow } from './bot-sidebar-folders'
+import { useTranslate } from '@/i18n/use-translate'
+import { botFolderId, botFolderKey } from '../../../../shared/bots/bot-folder-tree'
+import { botFolderPath, type BotFolder, type FolderRow } from './bot-sidebar-folders'
+import type { BotSidebarSelectionEntry as Entry } from './use-bot-sidebar-selection'
 
 const maxIndentDepth = 7
 
@@ -11,15 +15,44 @@ type TreeBranch = {
   continues: boolean
 }
 
-export function botSidebarTreeBranches<T extends { id: string; kind: 'bot' | 'group' }>({
-  rows,
-  byKey,
-  depthById
-}: {
-  rows: readonly (T | FolderRow<T>)[]
+type TreeRows = {
+  rows: readonly (Entry | FolderRow<Entry>)[]
   byKey: ReadonlyMap<string, BotFolder>
   depthById: ReadonlyMap<string, number>
-}): ReadonlyMap<string, TreeBranch> {
+}
+
+export function useBotSidebarTree(
+  grouped: TreeRows | null,
+  entries: readonly Entry[],
+  isActive: (entry: Entry) => boolean
+) {
+  const branches = useMemo(() => grouped && botSidebarTreeBranches(grouped), [grouped])
+  const activeEntryId = grouped ? entries.find(isActive)?.id : undefined
+  const activePath = new Set(
+    grouped && activeEntryId
+      ? [
+          activeEntryId,
+          ...botFolderPath(grouped.byKey, activeEntryId).map(({ id }) => botFolderKey(id))
+        ]
+      : []
+  )
+  return {
+    activeEntryId,
+    activePath,
+    wrap: (id: string, row: ReactNode) => {
+      const branch = branches?.get(id)
+      return branch ? (
+        <BotSidebarTreeRow branch={branch} active={activePath.has(id)}>
+          {row}
+        </BotSidebarTreeRow>
+      ) : (
+        row
+      )
+    }
+  }
+}
+
+function botSidebarTreeBranches({ rows, byKey, depthById }: TreeRows) {
   const lastChild = new Map<string, string>()
   for (const row of rows) {
     const parent = byKey.get(row.id)
@@ -55,7 +88,7 @@ function railStyle(level: number): CSSProperties {
   return { insetInlineStart: `calc(11px + ${level - 1} * var(--bot-tree-indent))` }
 }
 
-export function BotSidebarTreeRow({
+function BotSidebarTreeRow({
   branch,
   active,
   children
@@ -94,6 +127,21 @@ export function BotSidebarTreeRow({
         />
       </span>
       {children}
+    </div>
+  )
+}
+
+export function BotSidebarTreeDropTarget({ draggingId }: { draggingId: string | null }) {
+  const t = useTranslate()
+  return (
+    <div
+      data-bot-no-folder=""
+      className="sticky bottom-0 z-10 flex h-8 shrink-0 items-center justify-center gap-2 rounded-md border border-dashed border-worktree-sidebar-border bg-worktree-sidebar text-sm text-worktree-sidebar-foreground"
+    >
+      <FolderMinus className="size-4" />
+      {botFolderId(draggingId ?? '') === undefined
+        ? t('bots.folders.none', 'No folder')
+        : t('bots.folders.toTop', 'Move to top level')}
     </div>
   )
 }

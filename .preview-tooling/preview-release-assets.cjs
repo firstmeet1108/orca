@@ -40,11 +40,21 @@ function parseArgs(argv) {
         throw new Error(`Missing value for ${arg}`)
       }
       index += 1
-      if (arg === '--build-dir') options.buildDir = value
-      if (arg === '--license') options.license = value
-      if (arg === '--out') options.out = value
-      if (arg === '--version') options.version = value
-      if (arg === '--arch') options.arch = value
+      if (arg === '--build-dir') {
+        options.buildDir = value
+      }
+      if (arg === '--license') {
+        options.license = value
+      }
+      if (arg === '--out') {
+        options.out = value
+      }
+      if (arg === '--version') {
+        options.version = value
+      }
+      if (arg === '--arch') {
+        options.arch = value
+      }
     } else {
       throw new Error(`Unknown argument: ${arg}`)
     }
