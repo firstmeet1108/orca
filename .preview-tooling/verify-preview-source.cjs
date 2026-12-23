@@ -431,5 +431,6 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs,
+  verifyBuilderConfig,
   verifyPreviewSource
 }

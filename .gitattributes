@@ -4,6 +4,7 @@
 /src/cli/skills/stubs/**/*.md text eol=lf
 /skills/*/SKILL.md text eol=lf
 /src/cli/skills/bundled-skill-guides.ts text eol=lf
+/LICENSE text eol=lf
 # SVG bytes feed embedded data URLs and asset hashes on every build host.
 *.svg text eol=lf
 # Compiler input line breaks must not depend on the checkout OS.
