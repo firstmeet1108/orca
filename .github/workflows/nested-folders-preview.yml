@@ -15,9 +15,9 @@ concurrency:
 env:
   ORCA_BACKGROUND_LAUNCH: '1'
   NODE_OPTIONS: '--max-old-space-size=4096'
-  NESTED_PREVIEW_VERSION: '1.4.316-preview.1'
+  NESTED_PREVIEW_VERSION: '1.4.316-preview.2'
   NESTED_PREVIEW_BASELINE: '1.4.316'
-  ORCA_PREVIEW_VERSION: '1.4.316-preview.1'
+  ORCA_PREVIEW_VERSION: '1.4.316-preview.2'
   ORCA_BUILD_COMMIT: ${{ github.sha }}
 
 jobs:
@@ -158,7 +158,7 @@ jobs:
         with:
           name: nested-folders-preview-windows-x64-${{ github.sha }}
           path: |
-            .build/nested-preview-release/Orca-Nested-Folders-Preview-1.4.316-preview.1-windows-x64.exe
+            .build/nested-preview-release/Orca-Nested-Folders-Preview-1.4.316-preview.2-windows-x64.exe
             .build/nested-preview-release/LICENSE
             .build/nested-preview-release/SHA256SUMS.txt
           if-no-files-found: error

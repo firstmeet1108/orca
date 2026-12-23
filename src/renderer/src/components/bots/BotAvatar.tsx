@@ -47,14 +47,16 @@ function BotCustomAvatar({
   bot,
   size,
   className,
-  style
+  style,
+  readUpload
 }: {
   bot: BotAvatarBot
   size?: BotPictureSize
   className?: string
   style?: React.CSSProperties
+  readUpload: boolean
 }): React.JSX.Element {
-  const look = useBotAvatarLook(bot, size)
+  const look = useBotAvatarLook(bot, size, readUpload)
   return (
     <BotAvatarTile
       src={look.src}
@@ -73,13 +75,15 @@ export function BotAvatar({
   bot,
   size,
   className,
-  style
+  style,
+  readUpload = true
 }: {
   bot: BotAvatarBot
   /** 'large' for a picture over about 48 px, so an outfit draws its large art. */
   size?: BotPictureSize
   className?: string
   style?: React.CSSProperties
+  readUpload?: boolean
 }): React.JSX.Element {
   const parsed = parseBotAvatar(bot.avatar)
   if (parsed?.kind === 'mascot') {
@@ -87,7 +91,15 @@ export function BotAvatar({
       <BotMascotAvatar bot={bot} id={parsed.id} size={size} className={className} style={style} />
     )
   }
-  return <BotCustomAvatar bot={bot} size={size} className={className} style={style} />
+  return (
+    <BotCustomAvatar
+      bot={bot}
+      size={size}
+      className={className}
+      style={style}
+      readUpload={readUpload}
+    />
+  )
 }
 
 /** A bot on another computer, by the avatar its mail carried: its mascot or emoji, else its initial

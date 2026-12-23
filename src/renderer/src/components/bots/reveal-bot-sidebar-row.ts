@@ -104,9 +104,11 @@ export function revealBotSidebarRow({
     const card = found.row.querySelector<HTMLElement>('[data-worktree-card-surface]')
     scrollListToRow(found.list, card ?? found.row)
     if (focusName) {
-      found.row
-        .querySelector<HTMLElement>('[data-worktree-title-inline-rename]')
-        ?.focus({ preventScroll: true })
+      const title = card?.querySelector<HTMLElement>(
+        '[data-worktree-title-inline-rename][tabindex]'
+      )
+      const rowFocus = title ?? card?.querySelector<HTMLElement>('[data-bot-sidebar-row-focus]')
+      rowFocus?.focus({ preventScroll: true })
     }
   }
   if (defer) {

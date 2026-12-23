@@ -32,7 +32,7 @@ import {
   botFoldLiveStatus,
   type BotWorkspaceLiveCounts
 } from '../../../../shared/bots/bot-sidebar-workspaces'
-import { BotAvatar } from './BotAvatar'
+import { BotSidebarAvatar } from './BotSidebarAvatar'
 import { FOLD_TOGGLE_CLASS } from './BotChatRowControls'
 import { botRowLineAge, BotRowLineView } from './BotRowActivityLine'
 import { BotRowMenuFooter, BotRowMenuItems, BotRowWindowMenuItems } from './BotRowContextMenu'
@@ -125,7 +125,7 @@ export function BotRow({
     <>
       <BotSidebarRow
         entryKey={purposeKey}
-        avatar={<BotAvatar bot={bot} className="size-8 rounded-md text-sm" />}
+        avatar={<BotSidebarAvatar bot={bot} />}
         name={bot.name}
         nameMark={shareLine ? <BotShareMark line={shareLine} /> : null}
         windowBadge={
@@ -145,6 +145,7 @@ export function BotRow({
         }
         isUnread={isUnread}
         isActive={isMarker ? false : isActive || opening}
+        isCurrentBot={!isMarker && isActive}
         expanded={fold ? !fold.folded : undefined}
         dimmed={bot.paused || offline}
         actionsDisabled={offline || shared}
@@ -362,13 +363,14 @@ function BotRowFoldToggle({
           <StatusIndicator status={mark} showTooltip={false} />
         </span>
       ) : null}
-      <span className="flex size-4 items-center justify-center">
+      <span
+        aria-hidden
+        className="flex size-4 items-center justify-center can-hover:opacity-0 group-hover/bot-row:opacity-100 [[class~='group/bot-row']:has(:focus-visible)_&]:opacity-100"
+      >
         <ChevronDown
           className={cn(
-            'size-3.5 transition-transform',
-            folded
-              ? '-rotate-90'
-              : "can-hover:opacity-0 group-hover/bot-row:opacity-100 [[class~='group/bot-row']:has(:focus-visible)_&]:opacity-100"
+            'size-3.5 transition-transform motion-reduce:transition-none',
+            folded && '-rotate-90'
           )}
         />
       </span>

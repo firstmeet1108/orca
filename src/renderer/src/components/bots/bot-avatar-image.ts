@@ -73,7 +73,8 @@ type AvatarBot = Pick<Bot, 'id' | 'avatar' | 'avatarColor' | 'avatarOutfit'> & B
  *  show, never this version's bytes. */
 export function useBotAvatarLook(
   bot: AvatarBot,
-  size: BotPictureSize = 'small'
+  size: BotPictureSize = 'small',
+  readUpload = true
 ): { src: string | null; outfit: BotOutfitArt | null; held: boolean } {
   const parsed = parseBotAvatar(bot.avatar)
   const mascot = useBotMascotLayers(
@@ -82,7 +83,7 @@ export function useBotAvatarLook(
     wornBotOutfit(bot.avatarOutfit),
     size
   )
-  const upload = useUploadSrc(bot)
+  const upload = useUploadSrc(bot, readUpload)
   return mascot ? { ...mascot, held: false } : { ...upload, outfit: null }
 }
 
@@ -95,7 +96,7 @@ type ShownUpload = {
   holds: boolean
 }
 
-function useUploadSrc(bot: AvatarBot): { src: string | null; held: boolean } {
+function useUploadSrc(bot: AvatarBot, readUpload: boolean): { src: string | null; held: boolean } {
   const parsed = parseBotAvatar(bot.avatar)
   const { hostId, id } = bot
   const version = parsed?.kind === 'upload' ? parsed.version : null
@@ -168,7 +169,7 @@ function useUploadSrc(bot: AvatarBot): { src: string | null; held: boolean } {
       }
     })
     // An away server can't answer, but a picture already loaded from it still shows.
-    if (away) {
+    if (away || !readUpload) {
       if (!showLoaded()) {
         release()
       }
@@ -185,7 +186,7 @@ function useUploadSrc(bot: AvatarBot): { src: string | null; held: boolean } {
       live = false
       stopLoads()
     }
-  }, [hostId, id, key, version, away, generation, alreadyLoaded])
+  }, [hostId, id, key, version, away, generation, alreadyLoaded, readUpload])
   const src = displayed?.src ?? null
   return { src, held: src !== null && !exact }
 }

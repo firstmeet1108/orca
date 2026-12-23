@@ -173,6 +173,9 @@ export const rows = defineFixture({
           }}
           permissions={new Set()}
           onReview={noop}
+          onReveal={noop}
+          activeEntryId={undefined}
+          activePath={false}
           dragging={false}
           filtered={false}
         />
@@ -207,6 +210,9 @@ const asking = (open: boolean) =>
             }}
             permissions={new Set(askingBots.map(botRefKey))}
             onReview={noop}
+            onReveal={noop}
+            activeEntryId={undefined}
+            activePath={false}
             dragging={false}
             filtered={false}
           />

@@ -34938,6 +34938,7 @@
       "keepAtTop": "要删除“{{name}}”吗？其中的 bots、群聊和子文件夹会移至顶层，所有对话都会保留。",
       "keepInParent": "要删除“{{name}}”吗？其中的 bots、群聊和子文件夹会上移至“{{parent}}”，所有对话都会保留。",
       "newChild": "新建子文件夹",
+      "revealBot": "在侧栏定位 {{name}}",
       "outOneLevel": "上移一层",
       "toTop": "移至顶层",
       "destination": "移至",

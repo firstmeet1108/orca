@@ -28,7 +28,13 @@ function parseArgs(argv) {
   }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
-    if (arg === '--build-dir' || arg === '--license' || arg === '--out' || arg === '--version' || arg === '--arch') {
+    if (
+      arg === '--build-dir' ||
+      arg === '--license' ||
+      arg === '--out' ||
+      arg === '--version' ||
+      arg === '--arch'
+    ) {
       const value = argv[index + 1]
       if (!value) {
         throw new Error(`Missing value for ${arg}`)
@@ -45,7 +51,7 @@ function parseArgs(argv) {
   }
   if (!options.buildDir || !options.license || !options.out) {
     throw new Error(
-      'Usage: preview-release-assets.cjs --build-dir <dir> --license <LICENSE> --out <dir> [--version 1.4.316-preview.1] [--arch x64]'
+      `Usage: preview-release-assets.cjs --build-dir <dir> --license <LICENSE> --out <dir> [--version ${identity.VERSION}] [--arch x64]`
     )
   }
   return options
@@ -69,7 +75,9 @@ function packagePreviewRelease(options) {
     throw new Error(`Missing build output directory: ${buildDir}`)
   }
   if (isInside(buildDir, outDir) || isInside(outDir, buildDir)) {
-    throw new Error('Release asset output and electron-builder output must be independent directories')
+    throw new Error(
+      'Release asset output and electron-builder output must be independent directories'
+    )
   }
   if (
     !existsSync(licensePath) ||
@@ -85,10 +93,7 @@ function packagePreviewRelease(options) {
   const rootExecutables = rootEntries
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.exe'))
     .map((entry) => entry.name)
-  if (
-    rootExecutables.length !== 1 ||
-    rootExecutables[0] !== identity.INSTALLER_FILE
-  ) {
+  if (rootExecutables.length !== 1 || rootExecutables[0] !== identity.INSTALLER_FILE) {
     throw new Error(
       `Expected exactly one root installer ${identity.INSTALLER_FILE}, found: ${rootExecutables.join(', ') || 'none'}`
     )

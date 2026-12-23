@@ -35034,6 +35034,7 @@
       "items_other": "{{count}} items",
       "size_other": "{{count}} bots",
       "options": "Options for {{name}}",
+      "revealBot": "Reveal {{name}} in sidebar",
       "newChat": "New group chat",
       "createMenu": "New bot, group chat or folder",
       "saveFailed": "Could not save bot folders on this device.",

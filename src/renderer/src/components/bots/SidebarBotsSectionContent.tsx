@@ -7,7 +7,7 @@ import { hasFolderedDropTarget, savedFolderFilter } from './bot-folder-membershi
 import { useBotSidebarList } from './use-bot-sidebar-list'
 import { useReviewFolder } from './use-review-folder'
 import { useBotSidebarKeyboardCycle } from './use-bot-sidebar-keyboard-cycle'
-import { wrapEntry } from './BotSidebarEntryWrap'
+import { BotSidebarTreeRow, botSidebarTreeBranches } from './BotSidebarTreeRow'
 import React, { useMemo, useRef, useState } from 'react'
 import { WorktreeSidebarDropIndicator } from '@/components/sidebar/worktree-list/drag/WorktreeSidebarDropIndicator'
 import { selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
@@ -53,7 +53,8 @@ import {
   useBotWindowShortcutTargetsSync
 } from './bot-window-scope'
 import { appStoreActions } from '@/store/actions'
-import { botFolderId } from '../../../../shared/bots/bot-folder-tree'
+import { botFolderId, botFolderKey } from '../../../../shared/bots/bot-folder-tree'
+import { botFolderPath } from './bot-sidebar-folders'
 
 const BotEntry = lazyWithPreload(
   () => import('./BotSidebarEntry').then((module) => ({ default: module.BotSidebarEntry })),
@@ -129,6 +130,7 @@ export function SidebarBotsSectionContent({
     foldersEnabled
   )
   const { entries, arranged, grouped, rows, facts, layout } = list
+  const treeBranches = useMemo(() => grouped && botSidebarTreeBranches(grouped), [grouped])
   const canReorder = list.manual && !searchOpen
   const draggable = canReorder || (!searchOpen && layout.folders.length > 0)
   const canDragFolders =
@@ -174,6 +176,21 @@ export function SidebarBotsSectionContent({
     listRef,
     listShown,
     onOpenBot
+  )
+  const activeTreeEntryId = grouped
+    ? arranged.find((entry) =>
+        entry.kind === 'bot'
+          ? isActiveHome(entry.bot, entry.home.id)
+          : !keyboardPreview && activeGroupId === entry.group.id
+      )?.id
+    : undefined
+  const activeTreePath = new Set(
+    grouped && activeTreeEntryId
+      ? [
+          activeTreeEntryId,
+          ...botFolderPath(grouped.byKey, activeTreeEntryId).map(({ id }) => botFolderKey(id))
+        ]
+      : []
   )
   // The focus watcher catches a newly opened search. An existing empty field leaves the row visible.
   const busy = Boolean(search.showingResults || newMenuOpen || creation || editingGroup)
@@ -274,7 +291,7 @@ export function SidebarBotsSectionContent({
               data-bot-sidebar-list=""
               data-bot-window-chat-list={windowScoped ? '' : undefined}
               className={cn(
-                'bot-sidebar-scrollbar relative flex min-h-0 flex-col overflow-y-auto overscroll-y-contain [overflow-anchor:none]',
+                'bot-sidebar-scrollbar relative isolate flex min-h-0 flex-col overflow-y-auto overscroll-y-contain [overflow-anchor:none]',
                 windowScoped && 'flex-1',
                 (rows.length > 0 || hasRequests || unresolvedClaims.length > 0) && 'pb-1 px-1',
                 collapsed && 'hidden'
@@ -301,14 +318,29 @@ export function SidebarBotsSectionContent({
                       revealId={revealId}
                       previewId={previewId}
                       renderEntry={(entry, index, fallback, previewRef) => {
+                        const branch = treeBranches?.get(entry.id)
+                        const wrap = (child: React.ReactNode) =>
+                          branch ? (
+                            <BotSidebarTreeRow
+                              branch={branch}
+                              active={activeTreePath.has(entry.id)}
+                            >
+                              {child}
+                            </BotSidebarTreeRow>
+                          ) : (
+                            child
+                          )
                         const onPointerDown = (event: React.PointerEvent<HTMLElement>) =>
                           drag.onHandlePointerDown(event, entry.id)
                         if (entry.kind === 'folder') {
-                          return (
+                          return wrap(
                             <BotFolderRow
                               row={entry}
                               permissions={list.permissions}
                               onReview={review}
+                              onReveal={search.focusEntry}
+                              activeEntryId={activeTreeEntryId}
+                              activePath={activeTreePath.has(entry.id)}
                               filtered={isFolderFiltered(entry.folder.id)}
                               showFilterHint={arranged.length > 0}
                               dragging={draggingId === entry.id}
@@ -326,7 +358,6 @@ export function SidebarBotsSectionContent({
                           onPointerDown
                         )
                         const rename = renameProps(entry.id)
-                        const wrap = (child: React.ReactNode) => wrapEntry(child, grouped, entry.id)
                         if (entry.kind === 'group') {
                           return wrap(
                             <BotSidebarDragFrame id={entry.id} drag={entryDrag} rowRef={rowRef}>

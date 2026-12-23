@@ -37,6 +37,7 @@ export type BotSidebarSearchState = {
   cancel: () => void
   /** Opens a result; it closes the search and shows the entry's row unless something newer came first. */
   select: (entry: BotSearchEntry) => void
+  focusEntry: (entryId: string) => void
   /** The query changed, or focus left the search: a result still opening no longer touches the search. */
   supersede: () => void
   /** The section fold clicked while searching ends the search; true when that was all it did. */
@@ -268,6 +269,10 @@ export function useBotSidebarSearch({
     regionRef,
     cancel,
     select,
+    focusEntry: (entryId) => {
+      endSession()
+      complete(entryId)
+    },
     supersede: endSession,
     endForFold,
     endForReveal

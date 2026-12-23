@@ -188,9 +188,10 @@ function findForbiddenUpdateFiles(root, output = []) {
 function verifyStaticAssets(options) {
   const assetsDir = resolve(options.assetsDir || options.assets)
   const licensePath = resolve(options.licensePath || options.license)
-  const unpackedDir = options.unpackedDir || options.unpacked
-    ? resolve(options.unpackedDir || options.unpacked)
-    : null
+  const unpackedDir =
+    options.unpackedDir || options.unpacked
+      ? resolve(options.unpackedDir || options.unpacked)
+      : null
   const commit = options.commit
   identity.assertCommit(commit)
   if (process.env.ORCA_BUILD_COMMIT && process.env.ORCA_BUILD_COMMIT !== commit) {
@@ -229,7 +230,9 @@ function verifyStaticAssets(options) {
   const licenseHash = sha256(assetLicenseBytes)
   const checksums = parseChecksums(readFileSync(join(assetsDir, 'SHA256SUMS.txt'), 'utf8'))
   const checksumNames = [...checksums.keys()].sort()
-  if (JSON.stringify(checksumNames) !== JSON.stringify(['LICENSE', identity.INSTALLER_FILE].sort())) {
+  if (
+    JSON.stringify(checksumNames) !== JSON.stringify(['LICENSE', identity.INSTALLER_FILE].sort())
+  ) {
     throw new Error(`SHA256SUMS.txt names are wrong: ${checksumNames.join(', ')}`)
   }
   if (checksums.get(identity.INSTALLER_FILE) !== installerHash) {
@@ -461,7 +464,13 @@ function snapshotShallowPath(path) {
         const child = tryLstat(join(path, name))
         return {
           name,
-          type: child ? (child.isSymbolicLink() ? 'symlink' : child.isDirectory() ? 'dir' : 'file') : 'missing',
+          type: child
+            ? child.isSymbolicLink()
+              ? 'symlink'
+              : child.isDirectory()
+                ? 'dir'
+                : 'file'
+            : 'missing',
           mtimeMs: child ? child.mtimeMs : null
         }
       })
@@ -550,15 +559,7 @@ async function runCommand(file, args, options = {}) {
 async function runPowerShell(script, options = {}) {
   return await runCommand(
     'powershell.exe',
-    [
-      '-NoLogo',
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      script
-    ],
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
     options
   )
 }
@@ -575,10 +576,10 @@ async function queryJsonPowerShell(script, env = process.env) {
 async function listOrcaProcesses(excludeRoot) {
   const result = await queryJsonPowerShell(
     "$ErrorActionPreference='Stop';" +
-      "$items=@(Get-CimInstance Win32_Process | Where-Object {" +
+      '$items=@(Get-CimInstance Win32_Process | Where-Object {' +
       "$_.ExecutablePath -and $_.ExecutablePath -match '(?i)orca' -and " +
-      "(-not $env:ORCA_VERIFY_EXCLUDE_ROOT -or -not $_.ExecutablePath.StartsWith($env:ORCA_VERIFY_EXCLUDE_ROOT,[System.StringComparison]::OrdinalIgnoreCase))" +
-      "} | Sort-Object ProcessId | Select-Object ProcessId,Name,ExecutablePath);" +
+      '(-not $env:ORCA_VERIFY_EXCLUDE_ROOT -or -not $_.ExecutablePath.StartsWith($env:ORCA_VERIFY_EXCLUDE_ROOT,[System.StringComparison]::OrdinalIgnoreCase))' +
+      '} | Sort-Object ProcessId | Select-Object ProcessId,Name,ExecutablePath);' +
       "if($items.Count -eq 0){''}else{$items | ConvertTo-Json -Compress -Depth 3}",
     { ...process.env, ORCA_VERIFY_EXCLUDE_ROOT: excludeRoot || '' }
   )
@@ -591,9 +592,9 @@ async function listOrcaProcesses(excludeRoot) {
 async function listPreviewProcesses(rootPath) {
   const result = await queryJsonPowerShell(
     "$ErrorActionPreference='Stop';" +
-      "$items=@(Get-CimInstance Win32_Process | Where-Object {" +
-      "$_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:ORCA_VERIFY_TARGET_ROOT,[System.StringComparison]::OrdinalIgnoreCase)" +
-      "} | Sort-Object ProcessId | Select-Object ProcessId,Name,ExecutablePath);" +
+      '$items=@(Get-CimInstance Win32_Process | Where-Object {' +
+      '$_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:ORCA_VERIFY_TARGET_ROOT,[System.StringComparison]::OrdinalIgnoreCase)' +
+      '} | Sort-Object ProcessId | Select-Object ProcessId,Name,ExecutablePath);' +
       "if($items.Count -eq 0){''}else{$items | ConvertTo-Json -Compress -Depth 3}",
     { ...process.env, ORCA_VERIFY_TARGET_ROOT: rootPath }
   )
@@ -1218,6 +1219,25 @@ async function addChildFolder(page, parentName, childName) {
   await waitVisible(folderHeaderByName(page, childName), `Created child folder ${childName}`)
 }
 
+async function revealFromFoldedFolder(page, folderName, botId, keyboard = false) {
+  const entryKey = `local/${botId}`
+  const shortcut = folderHeaderByName(page, folderName).locator(
+    `[data-bot-folder-shortcut="${entryKey}"]`
+  )
+  await waitVisible(shortcut, `Folded folder has a shortcut for ${botId}`)
+  if (keyboard) {
+    await shortcut.press('Enter')
+  } else {
+    await shortcut.click()
+  }
+  await page.waitForFunction((key) => {
+    const focused = document.activeElement
+    return (
+      focused?.closest('[data-bot-sidebar-entry]')?.getAttribute('data-bot-sidebar-entry') === key
+    )
+  }, entryKey)
+}
+
 async function dropInto(page, source, destination) {
   const origin = await source.boundingBox()
   const target = await destination.boundingBox()
@@ -1236,7 +1256,10 @@ async function dropInto(page, source, destination) {
 }
 
 async function readCanonicalLayout(page) {
-  const raw = await page.evaluate((key) => window.localStorage.getItem(key), identity.CANONICAL_FOLDER_KEY)
+  const raw = await page.evaluate(
+    (key) => window.localStorage.getItem(key),
+    identity.CANONICAL_FOLDER_KEY
+  )
   if (raw === null) {
     return null
   }
@@ -1481,7 +1504,12 @@ async function verifyImportedProfile({ profileRoot, source, sourceSnapshotBefore
     `Private import snapshot leaked into preview profile: ${snapshotResidue.join(', ')}`
   )
   for (const bot of [FIXTURE_BOT_ONE, FIXTURE_BOT_TWO]) {
-    for (const relativeFile of ['SOUL.md', 'MEMORY.md', 'memory/real.md', 'memory/nested/deep.md']) {
+    for (const relativeFile of [
+      'SOUL.md',
+      'MEMORY.md',
+      'memory/real.md',
+      'memory/nested/deep.md'
+    ]) {
       const targetFile = join(profileRoot, 'bots', bot, ...relativeFile.split('/'))
       const sourceFile = join(source.sourceHome, '.orca', 'bots', bot, ...relativeFile.split('/'))
       assertRealFile(targetFile, `Imported bot file ${bot}/${relativeFile}`)
@@ -1576,7 +1604,9 @@ async function verifyImportedProfile({ profileRoot, source, sourceSnapshotBefore
       assert.ok(workspace.folderPath.startsWith(join(profileRoot, 'bots')), 'workspace is local')
     }
     const automationRows = Number(
-      Object.values(db.prepare('SELECT COUNT(*) AS count FROM profile_state_automation_runs').get())[0]
+      Object.values(
+        db.prepare('SELECT COUNT(*) AS count FROM profile_state_automation_runs').get()
+      )[0]
     )
     assert.equal(automationRows, 0, 'automation run rows must not be imported')
   } finally {
@@ -1616,10 +1646,8 @@ function seedModuleGetState(profileRoot) {
 }
 
 async function verifyRendererFlow({ installDir, root, profileRoot }) {
-  const botOneRow = (page) =>
-    page.locator(`[data-bot-sidebar-entry="local/${FIXTURE_BOT_ONE}"]`)
-  const botTwoRow = (page) =>
-    page.locator(`[data-bot-sidebar-entry="local/${FIXTURE_BOT_TWO}"]`)
+  const botOneRow = (page) => page.locator(`[data-bot-sidebar-entry="local/${FIXTURE_BOT_ONE}"]`)
+  const botTwoRow = (page) => page.locator(`[data-bot-sidebar-entry="local/${FIXTURE_BOT_TWO}"]`)
   const app = await launchPreview({ installDir, root })
   const page = app.page
   let savedRaw = null
@@ -1649,8 +1677,14 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
       /in-app uninstaller is disabled/
     )
 
-    await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.parent), 'Imported parent folder visible')
-    await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.child), 'Imported child folder visible')
+    await waitVisible(
+      folderHeaderByName(page, FIXTURE_NAMES.parent),
+      'Imported parent folder visible'
+    )
+    await waitVisible(
+      folderHeaderByName(page, FIXTURE_NAMES.child),
+      'Imported child folder visible'
+    )
     await waitVisible(
       folderHeaderByName(page, FIXTURE_NAMES.destination),
       'Imported destination folder visible'
@@ -1663,6 +1697,13 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
       (layout) => Boolean(layout && findFolder(layout, FIXTURE_NAMES.child))
     )
     assertInitialCanonical(initialLayout)
+    assert.equal(
+      await folderHeaderByName(page, FIXTURE_NAMES.parent)
+        .locator('[data-bot-folder-bot-count]')
+        .getAttribute('data-bot-folder-bot-count'),
+      '1',
+      'The parent counts a bot nested in its child'
+    )
     const mirror = await page.evaluate(() => window.api.ui.get())
     assert.ok(
       mirror && Array.isArray(mirror.botSidebarFolders?.folders),
@@ -1680,7 +1721,7 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
       folderHeaderByName(page, FIXTURE_NAMES.destination),
       'Sibling remains visible while parent is folded'
     )
-    await folderHeaderByName(page, FIXTURE_NAMES.parent).click()
+    await revealFromFoldedFolder(page, FIXTURE_NAMES.parent, FIXTURE_BOT_ONE)
     await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.child), 'Parent expand restores child')
     await waitVisible(botOneRow(page), 'Parent expand restores nested bot')
 
@@ -1706,7 +1747,9 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
     await folderHeaderByName(page, FIXTURE_NAMES.child).click()
     await waitHidden(folderHeaderByName(page, FIXTURE_NAMES.leaf), 'Folding child hides leaf')
     await waitHidden(botOneRow(page), 'Folding child hides dragged bot')
-    await folderHeaderByName(page, FIXTURE_NAMES.child).click()
+    await folderHeaderByName(page, FIXTURE_NAMES.parent).click()
+    await waitHidden(folderHeaderByName(page, FIXTURE_NAMES.child), 'Parent hides folded child')
+    await revealFromFoldedFolder(page, FIXTURE_NAMES.parent, FIXTURE_BOT_ONE, true)
     await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.leaf), 'Expand restores leaf')
     await waitVisible(botOneRow(page), 'Expand restores dragged bot')
 
@@ -1801,7 +1844,10 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
       await waitHidden(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restart fold hides child')
       await waitHidden(botOneRow(page), 'Restart fold hides moved bot')
       await folderHeaderByName(page, FIXTURE_NAMES.destination).click()
-      await waitVisible(folderHeaderByName(page, FIXTURE_NAMES.child), 'Restart expand restores child')
+      await waitVisible(
+        folderHeaderByName(page, FIXTURE_NAMES.child),
+        'Restart expand restores child'
+      )
       await waitVisible(botOneRow(page), 'Restart expand restores bot')
 
       await page.evaluate(
@@ -1809,7 +1855,10 @@ async function verifyRendererFlow({ installDir, root, profileRoot }) {
         identity.CANONICAL_FOLDER_KEY
       )
       assert.equal(
-        await page.evaluate((key) => window.localStorage.getItem(key), identity.CANONICAL_FOLDER_KEY),
+        await page.evaluate(
+          (key) => window.localStorage.getItem(key),
+          identity.CANONICAL_FOLDER_KEY
+        ),
         null,
         'canonical localStorage cleared for non-resurrection check'
       )
@@ -2149,7 +2198,11 @@ async function runRunnerVerification(options) {
     const uninstallers = readdirSync(installDir)
       .filter((name) => /^Uninstall.*\.exe$/i.test(name))
       .map((name) => join(installDir, name))
-    assert.equal(uninstallers.length, 1, 'Exactly one NSIS uninstaller exists in isolated directory')
+    assert.equal(
+      uninstallers.length,
+      1,
+      'Exactly one NSIS uninstaller exists in isolated directory'
+    )
     const uninstallerPath = uninstallers[0]
     assertRealFile(uninstallerPath, 'NSIS uninstaller')
     assertPreviewRegistry(installDir, uninstallerPath)
@@ -2172,11 +2225,7 @@ async function runRunnerVerification(options) {
       'preview Start Menu shortcut',
       15000
     )
-    assert.equal(
-      existsSync(desktopShortcut),
-      false,
-      'Preview must not create a desktop shortcut'
-    )
+    assert.equal(existsSync(desktopShortcut), false, 'Preview must not create a desktop shortcut')
 
     const cliOutput = await runCliVersion(installDir, root)
     const uiResult = await verifyRendererFlow({ installDir, root, profileRoot })
@@ -2208,9 +2257,7 @@ async function runRunnerVerification(options) {
       90000
     )
     await waitForCondition(
-      () =>
-        findPreviewUninstallEntries().length === 0 &&
-        findPreviewInstallEntries().length === 0,
+      () => findPreviewUninstallEntries().length === 0 && findPreviewInstallEntries().length === 0,
       'preview install and uninstall registry cleanup',
       30000
     )

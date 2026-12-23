@@ -40,7 +40,9 @@ function requireMatch(errors, label, text, pattern) {
 function forbidMatch(errors, label, text, pattern) {
   const match = pattern.exec(text)
   if (match) {
-    errors.push(`${label}: forbidden pattern ${String(pattern)} matched ${JSON.stringify(match[0])}`)
+    errors.push(
+      `${label}: forbidden pattern ${String(pattern)} matched ${JSON.stringify(match[0])}`
+    )
   }
 }
 
@@ -53,7 +55,12 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
   const text = readFileSync(configPath, 'utf8')
   forbidMatch(errors, 'builder config', text, /config[\\/]+electron-builder\.config\.cjs/)
   forbidMatch(errors, 'builder config', text, /orca-installer-hooks\.nsh/)
-  forbidMatch(errors, 'builder config', text, /signWindowsUninstallerViaSignPath|signtoolOptions|CSC_LINK|WIN_CSC/i)
+  forbidMatch(
+    errors,
+    'builder config',
+    text,
+    /signWindowsUninstallerViaSignPath|signtoolOptions|CSC_LINK|WIN_CSC/i
+  )
   forbidMatch(errors, 'builder config', text, /stablyai[\\/]orca|github\.com[\\/]stablyai/i)
   const previousCommit = process.env.ORCA_BUILD_COMMIT
   const previousVersion = process.env.ORCA_PREVIEW_VERSION
@@ -82,7 +89,17 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
   if (config.win && Object.prototype.hasOwnProperty.call(config.win, 'publish')) {
     errors.push('builder config must not override win.publish')
   }
-  for (const key of ['protocols', 'releaseInfo', 'mac', 'linux', 'dmg', 'deb', 'rpm', 'appImage', 'snap']) {
+  for (const key of [
+    'protocols',
+    'releaseInfo',
+    'mac',
+    'linux',
+    'dmg',
+    'deb',
+    'rpm',
+    'appImage',
+    'snap'
+  ]) {
     if (Object.prototype.hasOwnProperty.call(config, key)) {
       errors.push(`builder config must not declare ${key}`)
     }
@@ -116,7 +133,9 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
   }
   for (const [key, value] of Object.entries(expectedNsis)) {
     if (nsis[key] !== value) {
-      errors.push(`builder nsis.${key} must be ${JSON.stringify(value)}, got ${JSON.stringify(nsis[key])}`)
+      errors.push(
+        `builder nsis.${key} must be ${JSON.stringify(value)}, got ${JSON.stringify(nsis[key])}`
+      )
     }
   }
   const artifact = String(nsis.artifactName || '')
@@ -157,7 +176,11 @@ function verifyBuilderConfig(errors, repoRoot, commit) {
       errors.push(`builder asarUnpack is missing ${requiredUnpack}`)
     }
   }
-  for (const excluded of ['!.preview-tooling{,/**/*}', '!.github{,/**/*}', '!resources/preview{,/**/*}']) {
+  for (const excluded of [
+    '!.preview-tooling{,/**/*}',
+    '!.github{,/**/*}',
+    '!resources/preview{,/**/*}'
+  ]) {
     if (!Array.isArray(config.files) || !config.files.includes(excluded)) {
       errors.push(`builder files is missing exclusion ${excluded}`)
     }
@@ -184,7 +207,12 @@ function verifyArtifacts(errors, repoRoot, commit) {
   ]) {
     requireMatch(errors, 'preview-entry.cjs', entry, pattern)
   }
-  forbidMatch(errors, 'preview-entry.cjs', entry, /com\.stablyai\.orca|orbot|orca-bot-groups-preview/i)
+  forbidMatch(
+    errors,
+    'preview-entry.cjs',
+    entry,
+    /com\.stablyai\.orca|orbot|orca-bot-groups-preview/i
+  )
   const preload = readText(repoRoot, '.preview-tooling/preview-folder-seed-preload.cjs')
   requireMatch(errors, 'preload', preload, /orca\.botSidebarFolders\.v1/)
   requireMatch(errors, 'preload', preload, /window\.localStorage\.getItem/)
@@ -198,7 +226,12 @@ function verifyArtifacts(errors, repoRoot, commit) {
   const importer = readText(repoRoot, '.preview-tooling/preview-import.cjs')
   requireMatch(errors, 'preview-import.cjs', importer, /profile_state_documents/)
   requireMatch(errors, 'preview-import.cjs', importer, /writeSeedFile/)
-  forbidMatch(errors, 'preview-import.cjs', importer, /Cookies|Local Storage|account-session|serviceWorker/i)
+  forbidMatch(
+    errors,
+    'preview-import.cjs',
+    importer,
+    /Cookies|Local Storage|account-session|serviceWorker/i
+  )
   const patches = validatePatches(repoRoot)
   if (!patches.ok) {
     errors.push(`source patches are not applicable: ${patches.errors.join('; ')}`)
@@ -221,10 +254,12 @@ function verifyArtifacts(errors, repoRoot, commit) {
   if (!existsSync(identityPath)) {
     errors.push('identity module missing')
   }
-  if (identity.BASELINE_VERSION !== '1.4.316' || identity.VERSION !== '1.4.316-preview.1') {
+  if (identity.BASELINE_VERSION !== '1.4.316' || identity.VERSION !== '1.4.316-preview.2') {
     errors.push('identity version constants changed')
   }
-  if (!identity.BUILD_TAG_PATTERN.test(`nested-folders-build-${commit.slice(0, 7)}-20261221120000`)) {
+  if (
+    !identity.BUILD_TAG_PATTERN.test(`nested-folders-build-${commit.slice(0, 7)}-20261221120000`)
+  ) {
     errors.push('build tag pattern is invalid')
   }
 }
@@ -237,12 +272,17 @@ function verifyWorkflow(errors, repoRoot, commit) {
     return
   }
   const text = readFileSync(fullPath, 'utf8')
-  requireMatch(errors, 'workflow', text, /push:\s*\n\s+tags:\s*\n\s+- ['"]?nested-folders-build-\*['"]?/)
+  requireMatch(
+    errors,
+    'workflow',
+    text,
+    /push:\s*\n\s+tags:\s*\n\s+- ['"]?nested-folders-build-\*['"]?/
+  )
   requireMatch(errors, 'workflow', text, /permissions:\s*\n\s+contents:\s*read\b/)
   requireMatch(errors, 'workflow', text, /github\.repository == 'firstmeet1108\/orca'/)
   requireMatch(errors, 'workflow', text, /runs-on:\s*windows-2022\b/)
   requireMatch(errors, 'workflow', text, /ORCA_BACKGROUND_LAUNCH:\s*['"]?1['"]?/)
-  requireMatch(errors, 'workflow', text, /NESTED_PREVIEW_VERSION:\s*['"]?1\.4\.316-preview\.1['"]?/)
+  requireMatch(errors, 'workflow', text, /NESTED_PREVIEW_VERSION:\s*['"]?1\.4\.316-preview\.2['"]?/)
   requireMatch(errors, 'workflow', text, /NESTED_PREVIEW_BASELINE:\s*['"]?1\.4\.316['"]?/)
   requireMatch(errors, 'workflow', text, /verify-preview-source\.cjs --require-nested-folders/)
   requireMatch(errors, 'workflow', text, /verify-preview-package\.cjs --mode static/)
@@ -306,9 +346,19 @@ function verifyNestedFeature(errors, repoRoot) {
   const preference = readText(repoRoot, required[2])
   const tree = readText(repoRoot, required[3])
   const sidebar = readText(repoRoot, required[1])
-  requireMatch(errors, 'feature canonical storage', `${storage}\n${preference}`, /orca\.botSidebarFolders\.v1/)
+  requireMatch(
+    errors,
+    'feature canonical storage',
+    `${storage}\n${preference}`,
+    /orca\.botSidebarFolders\.v1/
+  )
   requireMatch(errors, 'feature canonical storage', storage, /localStorage\.getItem\(key\)/)
-  requireMatch(errors, 'feature canonical storage', storage, /localStorage\.setItem\(key, JSON\.stringify/)
+  requireMatch(
+    errors,
+    'feature canonical storage',
+    storage,
+    /localStorage\.setItem\(key, JSON\.stringify/
+  )
   requireMatch(errors, 'feature folder keys', tree, /folder:\$\{id\}/)
   requireMatch(errors, 'feature folder tree', tree, /recoverBotFolderParents/)
   requireMatch(errors, 'feature sidebar', sidebar, /readFolderLayout/)
@@ -342,7 +392,13 @@ function verifyPreviewSource(options) {
   if (options.requireNestedFolders) {
     verifyNestedFeature(errors, repoRoot)
   }
-  return { ok: errors.length === 0, errors, repoRoot, commit, requireNestedFolders: options.requireNestedFolders }
+  return {
+    ok: errors.length === 0,
+    errors,
+    repoRoot,
+    commit,
+    requireNestedFolders: options.requireNestedFolders
+  }
 }
 
 if (require.main === module) {

@@ -46,6 +46,7 @@ export type BotSidebarRowProps = {
   stopTip?: UsageLimitStopBadgeTip | null
   isUnread: boolean
   isActive: boolean
+  isCurrentBot?: boolean
   dimmed?: boolean
   /** Its host is disconnected: Rename and Mark Read/Unread are off, as the caller's items are. */
   actionsDisabled?: boolean
@@ -122,6 +123,7 @@ export function BotSidebarRow({
   stopTip = null,
   isUnread,
   isActive,
+  isCurrentBot = false,
   expanded,
   dimmed = false,
   actionsDisabled = false,
@@ -174,6 +176,8 @@ export function BotSidebarRow({
           data-worktree-card-v2-active-paint={v2ActivePaint ? '' : undefined}
           data-worktree-card-selected={(isMultiSelected && !isActive) || undefined}
           data-bot-window-marker={windowMarkerKey ?? undefined}
+          data-bot-current={isCurrentBot || undefined}
+          aria-current={isCurrentBot || undefined}
           aria-selected={isMultiSelected || undefined}
           aria-expanded={expanded}
           data-project-group-header-drag-handle={dragHandle && !renaming ? '' : undefined}
@@ -240,6 +244,7 @@ export function BotSidebarRow({
                 )}
                 // The name takes focus only while it can be renamed; otherwise the row still can.
                 tabIndex={actionsDisabled ? 0 : undefined}
+                data-bot-sidebar-row-focus={actionsDisabled ? '' : undefined}
                 onFocus={(event) => setKeyboardFocus(event.target.matches(':focus-visible'))}
                 onBlur={() => setKeyboardFocus(false)}
               >

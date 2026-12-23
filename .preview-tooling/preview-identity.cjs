@@ -1,6 +1,6 @@
 'use strict'
 
-const VERSION = '1.4.316-preview.1'
+const VERSION = '1.4.316-preview.2'
 const BASELINE_VERSION = '1.4.316'
 const BASELINE_COMMIT = '2c4d6387ff75d332e5c5189f6b1e575cd877dfef'
 const PRODUCT_NAME = 'Orca Nested Folders Preview'
