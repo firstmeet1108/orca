@@ -35588,7 +35588,6 @@
       "icon": "Alterar ícone",
       "add": "Adicionar bots ou chats em grupo",
       "delete": "Excluir pasta",
-      "keep": "Excluir “{{name}}”? Os bots e chats em grupo voltam ao nível superior. Todas as conversas são mantidas.",
       "destination": "Mover para",
       "moveInto": "Mova os itens selecionados para “{{name}}”.",
       "moveCount": "Mova a seleção para uma nova pasta ({{count}}).",

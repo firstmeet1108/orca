@@ -35671,7 +35671,6 @@
       "icon": "Cambiar icono",
       "add": "Añadir bots o chats de grupo",
       "delete": "Eliminar carpeta",
-      "keep": "¿Eliminar “{{name}}”? Los bots y los chats de grupo vuelven al nivel superior. Se conservan todas las conversaciones.",
       "destination": "Mover a",
       "moveInto": "Mueve los elementos seleccionados a “{{name}}”.",
       "moveCount": "Mueve la selección a una carpeta nueva ({{count}}).",

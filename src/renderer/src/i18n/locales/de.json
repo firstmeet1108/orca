@@ -34899,7 +34899,6 @@
       "icon": "Symbol ändern",
       "add": "Bots oder Gruppenchats hinzufügen",
       "delete": "Ordner löschen",
-      "keep": "„{{name}}“ löschen? Bots und Gruppenchats kehren auf die oberste Ebene zurück. Alle Unterhaltungen bleiben erhalten.",
       "destination": "Verschieben nach",
       "moveInto": "Ausgewählte Einträge in „{{name}}“ verschieben.",
       "moveCount": "Auswahl in einen neuen Ordner verschieben ({{count}}).",

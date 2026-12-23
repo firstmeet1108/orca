@@ -34809,7 +34809,6 @@
       "icon": "Simgeyi değiştir",
       "add": "Bot veya grup sohbeti ekle",
       "delete": "Klasörü sil",
-      "keep": "“{{name}}” silinsin mi? Botlar ve grup sohbetleri en üst düzeye döner. Tüm konuşmalar korunur.",
       "destination": "Şuraya taşı",
       "moveInto": "Seçili öğeleri “{{name}}” klasörüne taşıyın.",
       "moveCount": "Seçimi yeni bir klasöre taşıyın ({{count}}).",
