@@ -41,6 +41,12 @@ const NON_UNIT_TEST_RUNNERS = [
     mirrors: ["'tests/e2e/desktop/computer-use/computer-*.e2e.ts'"]
   },
   {
+    name: 'Nested Folders Preview tooling (Node)',
+    include: ['.preview-tooling/*.test.cjs'],
+    sources: ['.github/workflows/nested-folders-preview.yml'],
+    mirrors: ["-LiteralPath .preview-tooling -Filter '*.test.cjs'", 'node --test @files']
+  },
+  {
     name: 'bot automation eval (pnpm eval:bot-automations)',
     manual: true,
     include: ['src/cli/bot-automation-eval/*.eval.ts'],
